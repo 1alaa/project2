@@ -16,6 +16,8 @@ export const meteredFieldsSchema = {
     .transform((val) => (val && val.length > 0 ? val : null)),
   meter_max_value: z.coerce.number().positive('Meter max value must be greater than 0.').default(99999),
   last_meter_reading: z.coerce.number().min(0, 'Initial meter reading cannot be negative.').default(0),
+  previous_balance: z.coerce.number().min(0, 'Previous balance cannot be negative.').default(0),
+  note: z.string().trim().max(500).nullable().optional(),
   kwh_rate_override: z
     .union([z.coerce.number().min(0).max(100), z.literal(''), z.null()])
     .optional()
@@ -24,7 +26,7 @@ export const meteredFieldsSchema = {
 };
 
 const initialSubscriptionSchema = z.object({
-  ampere_plan: amperePlanSchema,
+  ampere_plan: amperePlanSchema.nullable().optional(),
   monthly_fee: z.coerce.number().min(0, 'Monthly fee must be 0 or greater.').max(100000),
   start_date: z
     .string()
@@ -32,6 +34,9 @@ const initialSubscriptionSchema = z.object({
     .optional(),
   status: z.enum(['active', 'suspended']).default('active'),
   ...meteredFieldsSchema,
+}).refine((data) => data.billing_type === 'metered' || Boolean(data.ampere_plan), {
+  path: ['ampere_plan'],
+  message: 'Ampere plan is required for fixed billing.',
 });
 
 export const listSubscribersSchema = {

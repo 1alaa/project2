@@ -1,5 +1,6 @@
 import { Button } from './Button.jsx';
 import { Modal } from './Modal.jsx';
+import { useLanguage } from '../../context/LanguageContext.jsx';
 
 export function ConfirmDialog({
   open,
@@ -11,12 +12,13 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
 }) {
+  const { t } = useLanguage();
   return (
     <Modal open={open} onClose={onClose} title={title} size="sm">
       <p className="text-sm text-slate-600 leading-relaxed">{message}</p>
       <div className="mt-5 flex items-center justify-end gap-2">
         <Button variant="secondary" onClick={onClose} disabled={loading}>
-          Cancel
+          {t('Cancel')}
         </Button>
         <Button variant={variant} onClick={onConfirm} loading={loading}>
           {confirmLabel}
@@ -27,12 +29,13 @@ export function ConfirmDialog({
 }
 
 export function PaginationBar({ page, totalPages, total, onPageChange }) {
+  const { t } = useLanguage();
   if (!total || totalPages <= 1) return null;
   return (
     <div className="flex items-center justify-between border-t border-line px-4 py-3 text-xs text-slate-600">
       <span className="tabular">
-        Page <strong className="text-slate-900">{page}</strong> of{' '}
-        <strong className="text-slate-900">{totalPages}</strong> ({total} records)
+        {t('Page')} <strong className="text-slate-900">{page}</strong> {t('of')}{' '}
+        <strong className="text-slate-900">{totalPages}</strong> ({total} {t('records')})
       </span>
       <div className="flex items-center gap-1.5">
         <Button
@@ -41,7 +44,7 @@ export function PaginationBar({ page, totalPages, total, onPageChange }) {
           disabled={page <= 1}
           onClick={() => onPageChange(page - 1)}
         >
-          Previous
+          {t('Previous')}
         </Button>
         <Button
           variant="secondary"
@@ -49,7 +52,7 @@ export function PaginationBar({ page, totalPages, total, onPageChange }) {
           disabled={page >= totalPages}
           onClick={() => onPageChange(page + 1)}
         >
-          Next
+          {t('Next')}
         </Button>
       </div>
     </div>

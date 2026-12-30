@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   Zap,
@@ -12,8 +12,12 @@ import {
   LogOut,
   Menu,
   X,
+  Languages,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext.jsx';
+import { useLanguage } from '../../context/LanguageContext.jsx';
+import { pricingSettingsApi } from '../../api/index.js';
+import { useToast } from '../../context/ToastContext.jsx';
 import { APP_NAME } from '../../utils/constants.js';
 import { cn } from '../../utils/format.js';
 import { Badge } from '../ui/Badge.jsx';
@@ -24,6 +28,7 @@ const ADMIN_NAV = [
   { to: '/admin/subscriptions', label: 'Ampere & Meters', icon: Gauge },
   { to: '/admin/meter-readings', label: 'Meter Readings', icon: Activity },
   { to: '/admin/tariffs', label: 'Monthly Tariffs', icon: SlidersHorizontal },
+  { to: '/admin/pricing-settings', label: 'Pricing Settings', icon: SlidersHorizontal },
   { to: '/admin/bills', label: 'Monthly Bills', icon: ReceiptText },
   { to: '/admin/notifications', label: 'Notifications', icon: Bell },
 ];
@@ -35,10 +40,31 @@ const SUBSCRIBER_NAV = [
 
 export function AppShell() {
   const { user, isAdmin, logout } = useAuth();
+  const { language, toggleLanguage, t } = useLanguage();
+  const toast = useToast();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navItems = isAdmin ? ADMIN_NAV : SUBSCRIBER_NAV;
+
+  useEffect(() => {
+    let active = true;
+    pricingSettingsApi.get().then(({ settings }) => {
+      if (!active || !settings) return;
+      try {
+        localStorage.setItem('gridpay_currency_label', settings.currency_label);
+        localStorage.setItem('gridpay_fixed_fee_by_amp', JSON.stringify(settings.fixed_fee_by_amp));
+        localStorage.setItem('gridpay_enable_fixed_amp_fee', String(settings.enable_fixed_amp_fee));
+      } catch {
+        // Pricing remains available in the API even when local storage is unavailable.
+      }
+    }).catch((err) => {
+      if (active) toast.error(t(err.message));
+    });
+    return () => {
+      active = false;
+    };
+  }, [toast]);
 
   const handleLogout = async () => {
     await logout();
@@ -55,7 +81,7 @@ export function AppShell() {
           <div className="leading-tight">
             <div className="text-sm font-bold tracking-tight text-slate-900">{APP_NAME}</div>
             <div className="text-[11px] font-medium text-slate-500">
-              {isAdmin ? 'Operator Console' : 'Subscriber Portal'}
+              {t(isAdmin ? 'Operator Console' : 'Subscriber Portal')}
             </div>
           </div>
         </div>
@@ -63,7 +89,7 @@ export function AppShell() {
           type="button"
           onClick={() => setMobileOpen(false)}
           className="lg:hidden rounded-md p-1 text-slate-500 hover:bg-slate-100"
-          aria-label="Close menu"
+          aria-label={t('Close menu')}
         >
           <X className="h-4 w-4" />
         </button>
@@ -71,7 +97,7 @@ export function AppShell() {
 
       <nav className="flex-1 space-y-0.5 p-3">
         <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-widest text-slate-400">
-          {isAdmin ? 'Management' : 'Account'}
+          {t(isAdmin ? 'Management' : 'Account')}
         </div>
         {navItems.map(({ to, label, icon: Icon, end }) => (
           <NavLink
@@ -89,7 +115,7 @@ export function AppShell() {
             }
           >
             <Icon className="h-4 w-4 shrink-0" />
-            <span>{label}</span>
+            <span>{t(label)}</span>
           </NavLink>
         ))}
       </nav>
@@ -106,11 +132,20 @@ export function AppShell() {
         </div>
         <button
           type="button"
+          onClick={toggleLanguage}
+          className="flex w-full items-center justify-center gap-2 rounded-md border border-line bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+          aria-label={language === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'}
+        >
+          <Languages className="h-3.5 w-3.5" />
+          {language === 'ar' ? 'English' : 'العربية'}
+        </button>
+        <button
+          type="button"
           onClick={handleLogout}
           className="flex w-full items-center justify-center gap-2 rounded-md border border-line bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition-colors"
         >
           <LogOut className="h-3.5 w-3.5" />
-          Sign out
+          {t('Sign out')}
         </button>
       </div>
     </div>
@@ -143,7 +178,7 @@ export function AppShell() {
               type="button"
               onClick={() => setMobileOpen(true)}
               className="rounded-md p-1.5 text-slate-700 hover:bg-slate-100"
-              aria-label="Open menu"
+              aria-label={t('Open menu')}
             >
               <Menu className="h-5 w-5" />
             </button>
@@ -153,6 +188,14 @@ export function AppShell() {
             </div>
           </div>
           <Badge status={user?.role} className="capitalize" />
+          <button
+            type="button"
+            onClick={toggleLanguage}
+            className="rounded-md border border-line px-2 py-1 text-xs font-semibold text-slate-700"
+            aria-label={language === 'ar' ? 'Switch to English' : 'التبديل إلى العربية'}
+          >
+            {language === 'ar' ? 'EN' : 'AR'}
+          </button>
         </header>
 
         <main className="flex-1 mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8">

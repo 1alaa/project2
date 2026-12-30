@@ -11,7 +11,8 @@ import {
 } from 'lucide-react';
 import { billsApi } from '../../api/index.js';
 import { useToast } from '../../context/ToastContext.jsx';
-import { formatBillingMonth, formatCurrency, getCurrentBillingMonth } from '../../utils/format.js';
+import { useLanguage } from '../../context/LanguageContext.jsx';
+import { formatBillingMonth, formatCurrency, formatDate, getCurrentBillingMonth } from '../../utils/format.js';
 import { PageHeader } from '../../components/layout/AppShell.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
 import { Button } from '../../components/ui/Button.jsx';
@@ -24,12 +25,16 @@ function computePreview(row, draft) {
   const prev = Number(row.last_meter_reading || 0);
   const curr = draft.current_reading === '' ? null : Number(draft.current_reading);
   const rate = row.effective_kwh_rate !== null ? Number(row.effective_kwh_rate) : null;
-  const baseFee = Number(row.base_fee || 0);
+  const fixedFeeEnabled = Boolean(row.fixed_fee_enabled);
+  const baseFee = fixedFeeEnabled ? Number(row.base_fee || 0) : 0;
 
   if (curr === null || Number.isNaN(curr) || rate === null) return null;
 
   let kwh = 0;
-  let error = null;
+  let error =
+    fixedFeeEnabled && !row.fixed_fee_configured
+      ? 'A fixed fee must be configured for this ampere plan before issuing bills.'
+      : null;
 
   if (draft.reading_type === 'replacement') {
     const oldFinal = draft.old_meter_final === '' ? null : Number(draft.old_meter_final);
@@ -56,13 +61,14 @@ function computePreview(row, draft) {
 
   const avg = Number(row.avg_kwh_3m || 0);
   const isAnomaly = !error && avg > 0 && kwh > avg * 2.5;
-  const total = error ? null : baseFee + kwh * rate;
+  const total = error ? null : baseFee + kwh * rate + Number(row.previous_balance || 0);
 
   return { kwh, total, isAnomaly, error };
 }
 
 export function MeterReadingsPage() {
   const toast = useToast();
+  const { t } = useLanguage();
   const [month, setMonth] = useState(getCurrentBillingMonth());
   const [sheet, setSheet] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -96,7 +102,7 @@ export function MeterReadingsPage() {
       }
       setDrafts(nextDrafts);
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setLoading(false);
     }
@@ -162,7 +168,7 @@ export function MeterReadingsPage() {
 
   const handleSubmitAll = async () => {
     if (readyReadings.length === 0) {
-      toast.info('Enter at least one valid current meter reading first.');
+      toast.info(t('Enter at least one valid current meter reading first.'));
       return;
     }
     setSubmitting(true);
@@ -185,13 +191,13 @@ export function MeterReadingsPage() {
       };
       const res = await billsApi.submitMeterReadings(payload);
       toast.success(
-        `Issued ${res.created_count} metered bill(s) for ${month}${
+        `${t('Issued')} ${res.created_count} ${t('Metered Bills')} (${month})${
           res.skipped_count ? ` (${res.skipped_count} skipped)` : ''
         }.`
       );
       await loadSheet();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setSubmitting(false);
     }
@@ -200,8 +206,8 @@ export function MeterReadingsPage() {
   return (
     <div>
       <PageHeader
-        title="Meter Readings Entry"
-        description="Enter monthly kWh readings for metered subscribers. Supports actual, estimated, rollover, and meter replacement."
+        title={t('Meter Readings Entry')}
+        description={t('Enter monthly kWh readings for metered subscribers. Supports actual, estimated, rollover, and meter replacement.')}
         actions={
           <>
             <Input
@@ -209,11 +215,11 @@ export function MeterReadingsPage() {
               value={month}
               onChange={(e) => setMonth(e.target.value)}
               className="w-40 font-mono text-xs"
-              aria-label="Select billing month"
+              aria-label={t('Billing Month')}
             />
             <Button variant="secondary" onClick={loadSheet}>
               <RefreshCw className="h-4 w-4" />
-              Refresh
+              {t('Refresh')}
             </Button>
             <Button
               onClick={handleSubmitAll}
@@ -221,7 +227,7 @@ export function MeterReadingsPage() {
               disabled={readyReadings.length === 0}
             >
               <Send className="h-4 w-4" />
-              Issue {readyReadings.length > 0 ? `${readyReadings.length} ` : ''}Metered Bills
+              {t('Issue')} {readyReadings.length > 0 ? `${readyReadings.length} ` : ''}{t('Metered Bills')}
             </Button>
           </>
         }
@@ -233,10 +239,10 @@ export function MeterReadingsPage() {
           <>
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
               <span className="font-semibold text-slate-900">
-                Tariff for {formatBillingMonth(month)}:
+                {t('Tariff for')} {formatBillingMonth(month)}:
               </span>
               <span className="font-mono font-bold text-slate-900">
-                ${Number(sheet.tariff.kwh_rate).toFixed(4)} / kWh
+                {sheet.pricing_settings?.currency_label || '$'}{Number(sheet.tariff.kwh_rate).toFixed(4)} / kWh
               </span>
               <span>· Mountain zone: +{Number(sheet.tariff.mountain_surcharge_pct)}%</span>
               {sheet.tariff.exchange_rate && (
@@ -247,22 +253,32 @@ export function MeterReadingsPage() {
               to="/admin/tariffs"
               className="text-xs font-semibold text-slate-700 hover:text-slate-900 underline"
             >
-              Edit monthly tariff
+              {t('Edit monthly tariff')}
             </Link>
           </>
+        ) : sheet?.pricing_settings?.price_per_kwh !== undefined ? (
+          <div className="flex w-full items-center justify-between gap-3 text-xs text-slate-600">
+            <span>
+              {t('Default rate')}: <strong className="font-mono text-slate-900">
+                {sheet.pricing_settings.currency_label}{Number(sheet.pricing_settings.price_per_kwh).toFixed(4)} / kWh
+              </strong>
+            </span>
+            <Link to="/admin/tariffs" className="text-xs font-semibold text-slate-700 underline">
+              {t('Edit monthly tariff')}
+            </Link>
+          </div>
         ) : (
           <div className="flex w-full items-center justify-between gap-3 text-xs text-amber-800">
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
               <span>
-                No monthly kWh tariff is set for <strong>{month}</strong> yet. Only subscribers with
-                a custom rate override can be billed until you set the tariff.
+                {t('No monthly kWh tariff is set for')} <strong>{month}</strong>.
               </span>
             </div>
             <Link to="/admin/tariffs">
               <Button size="sm" variant="secondary">
                 <SlidersHorizontal className="h-3.5 w-3.5" />
-                Set Tariff
+                {t('Set Tariff')}
               </Button>
             </Link>
           </div>
@@ -287,13 +303,13 @@ export function MeterReadingsPage() {
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-line">
                 <tr>
-                  <th className="px-4 py-3">Subscriber / Meter</th>
-                  <th className="px-4 py-3 text-right">Prev (kWh)</th>
-                  <th className="px-4 py-3">Reading Type</th>
-                  <th className="px-4 py-3 w-40">Current (kWh)</th>
-                  <th className="px-4 py-3 text-right">Usage</th>
-                  <th className="px-4 py-3 text-right">Rate + Base</th>
-                  <th className="px-4 py-3 text-right">Est. Total</th>
+                  <th className="px-4 py-3">{t('Subscriber / Meter')}</th>
+                      <th className="px-4 py-3 text-right">{t('Prev (kWh)')}</th>
+                      <th className="px-4 py-3">{t('Reading Type')}</th>
+                      <th className="px-4 py-3 w-40">{t('Current (kWh)')}</th>
+                      <th className="px-4 py-3 text-right">{t('Usage')}</th>
+                      <th className="px-4 py-3 text-right">{t('Rate + Base')}</th>
+                      <th className="px-4 py-3 text-right">{t('Est. Total')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -313,8 +329,8 @@ export function MeterReadingsPage() {
                       <td className="px-4 py-3">
                         <div className="font-semibold text-slate-900">{row.subscriber_name}</div>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 font-mono">
-                          <span>{row.meter_number || 'No Meter #'}</span>
-                          <span>· {row.ampere_plan}</span>
+                          <span>{row.meter_number || t('No Meter #')}</span>
+                          {row.ampere_plan && <span>· {row.ampere_plan}</span>}
                           {row.phase_type === 'three_phase' && <span>· 3-Phase</span>}
                           {row.is_mountain_zone && (
                             <span className="rounded bg-slate-100 px-1.5 py-0.2 text-[10px] font-sans font-semibold text-slate-700">
@@ -331,6 +347,11 @@ export function MeterReadingsPage() {
                         {!alreadyBilled && Number(row.avg_kwh_3m) > 0 && (
                           <div className="text-[10px] text-slate-400">
                             avg {Number(row.avg_kwh_3m).toFixed(0)} kWh
+                          </div>
+                        )}
+                        {!alreadyBilled && row.last_updated_date && (
+                          <div className="text-[10px] text-slate-400">
+                            {t('Updated')}: {formatDate(row.last_updated_date)}
                           </div>
                         )}
                       </td>
@@ -354,10 +375,10 @@ export function MeterReadingsPage() {
                               }}
                               className="h-8 text-xs w-32"
                             >
-                              <option value="actual">Actual</option>
-                              <option value="estimated">Estimated</option>
-                              <option value="rollover">Rollover</option>
-                              <option value="replacement">Replace Meter</option>
+                              <option value="actual">{t('Actual')}</option>
+                              <option value="estimated">{t('Estimated')}</option>
+                              <option value="rollover">{t('Rollover')}</option>
+                              <option value="replacement">{t('Replace Meter')}</option>
                             </Select>
                             {draft.reading_type === 'replacement' && (
                               <button
@@ -381,8 +402,8 @@ export function MeterReadingsPage() {
                           <Input
                             type="number"
                             step="0.01"
-                            min="0"
-                            placeholder="Enter reading"
+                            min={draft.reading_type === 'rollover' ? 0 : Number(row.last_meter_reading || 0)}
+                            placeholder={t('Enter reading')}
                             value={draft.current_reading}
                             disabled={
                               row.effective_kwh_rate === null || draft.reading_type === 'replacement'
@@ -391,7 +412,13 @@ export function MeterReadingsPage() {
                               updateDraft(row.subscription_id, { current_reading: e.target.value })
                             }
                             className="h-8 font-mono text-xs"
+                            aria-invalid={Boolean(preview?.error)}
                           />
+                        )}
+                        {!alreadyBilled && preview?.error && (
+                          <p role="alert" className="mt-1 text-[11px] font-medium text-red-600">
+                            {t(preview.error)}
+                          </p>
                         )}
                       </td>
 
@@ -402,7 +429,7 @@ export function MeterReadingsPage() {
                           </span>
                         ) : preview?.error ? (
                           <span className="font-sans text-xs font-medium text-red-600">
-                            {preview.error}
+                            {t(preview.error)}
                           </span>
                         ) : preview ? (
                           <div className="inline-flex flex-col items-end">
@@ -412,7 +439,7 @@ export function MeterReadingsPage() {
                             {preview.isAnomaly && (
                               <span className="mt-0.5 inline-flex items-center gap-1 rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-sans font-semibold text-amber-800 border border-amber-200">
                                 <AlertTriangle className="h-3 w-3" />
-                                High usage
+                                {t('High usage')}
                               </span>
                             )}
                           </div>
@@ -424,10 +451,27 @@ export function MeterReadingsPage() {
                       <td className="px-4 py-3 text-right font-mono text-[11px] text-slate-600 tabular">
                         {row.effective_kwh_rate !== null ? (
                           <>
-                            <div>${Number(row.effective_kwh_rate).toFixed(4)}/kWh</div>
-                            <div className="text-slate-400">
-                              + {formatCurrency(row.base_fee)} base
-                            </div>
+                            <div>{sheet?.pricing_settings?.currency_label || '$'}{Number(row.effective_kwh_rate).toFixed(4)}/kWh</div>
+                            {row.fixed_fee_enabled ? (
+                              row.fixed_fee_configured ? (
+                                <div className="text-slate-400">
+                                  + {formatCurrency(row.base_fee)} {t('Fixed fee')}
+                                </div>
+                              ) : (
+                                <div className="font-sans text-red-600">
+                                  {t('Fixed fee not configured')}
+                                </div>
+                              )
+                            ) : (
+                              <div className="font-sans text-slate-400">
+                                {t('Fixed fee disabled')}
+                              </div>
+                            )}
+                            {Number(row.previous_balance) > 0 && (
+                              <div className="text-amber-700">
+                                + {formatCurrency(row.previous_balance)} {t('Arrears')}
+                              </div>
+                            )}
                           </>
                         ) : (
                           <span className="text-red-600 font-sans">No tariff</span>
@@ -442,7 +486,7 @@ export function MeterReadingsPage() {
                             </span>
                             <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700">
                               <CheckCircle2 className="h-3 w-3" />
-                              Billed
+                              {t('Billed')}
                             </span>
                           </div>
                         ) : preview && preview.total !== null ? (
@@ -466,18 +510,18 @@ export function MeterReadingsPage() {
       <Modal
         open={Boolean(replaceModalRow)}
         onClose={() => setReplaceModalRow(null)}
-        title={`Meter Replacement — ${replaceModalRow?.subscriber_name || ''}`}
-        description="Split-period calculation: (Old Final − Previous) + (New Current − New Start)."
+        title={`${t('Meter Replacement')} — ${replaceModalRow?.subscriber_name || ''}`}
+        description={t('Split-period calculation: (Old Final − Previous) + (New Current − New Start).')}
         size="sm"
       >
         <form onSubmit={saveReplacementDraft} className="space-y-4">
           <div className="rounded-md border border-line bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            Previous Cycle Reading:{' '}
+            {t('Previous Reading')}:
             <strong className="font-mono text-slate-900">
               {replaceModalRow?.last_meter_reading} kWh
             </strong>
           </div>
-          <Field label="Old Meter Final Reading" required>
+          <Field label={t('Old Meter Final Reading')} required>
             <Input
               type="number"
               step="0.01"
@@ -488,7 +532,7 @@ export function MeterReadingsPage() {
             />
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="New Meter Number" hint="Optional update">
+            <Field label={t('New Meter Number')} hint={t('Optional update')}>
               <Input
                 value={replaceForm.new_meter_number}
                 onChange={(e) =>
@@ -497,7 +541,7 @@ export function MeterReadingsPage() {
                 placeholder="M-1099"
               />
             </Field>
-            <Field label="New Meter Start" required>
+            <Field label={t('New Meter Start')} required>
               <Input
                 type="number"
                 step="0.01"
@@ -510,7 +554,7 @@ export function MeterReadingsPage() {
               />
             </Field>
           </div>
-          <Field label="End-of-Month Reading (New Meter)" required>
+          <Field label={t('End-of-Month Reading (New Meter)')} required>
             <Input
               type="number"
               step="0.01"
@@ -520,7 +564,7 @@ export function MeterReadingsPage() {
               required
             />
           </Field>
-          <Field label="Notes (Optional)">
+          <Field label={t('Notes (Optional)')}>
             <Input
               value={replaceForm.notes}
               onChange={(e) => setReplaceForm((f) => ({ ...f, notes: e.target.value }))}
@@ -529,9 +573,9 @@ export function MeterReadingsPage() {
           </Field>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setReplaceModalRow(null)}>
-              Cancel
+              {t('Cancel')}
             </Button>
-            <Button type="submit">Apply Replacement</Button>
+            <Button type="submit">{t('Apply Replacement')}</Button>
           </div>
         </form>
       </Modal>

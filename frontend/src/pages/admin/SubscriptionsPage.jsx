@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom';
 import { Plus, Search, Pencil, Gauge, Loader2 } from 'lucide-react';
 import { subscribersApi, subscriptionsApi } from '../../api/index.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import { useLanguage } from '../../context/LanguageContext.jsx';
 import { AMPERE_PLANS } from '../../utils/constants.js';
-import { formatCurrency, formatDate, getTodayISO } from '../../utils/format.js';
+import { formatCurrency, formatDate, getConfiguredAmpereFee, getTodayISO } from '../../utils/format.js';
 import { PageHeader } from '../../components/layout/AppShell.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
@@ -14,6 +15,7 @@ import { EmptyState, PaginationBar } from '../../components/ui/Feedback.jsx';
 
 export function SubscriptionsPage() {
   const toast = useToast();
+  const { t } = useLanguage();
   const [rows, setRows] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, total_pages: 1, total: 0 });
   const [filters, setFilters] = useState({ search: '', status: '', ampere_plan: '', page: 1 });
@@ -25,7 +27,11 @@ export function SubscriptionsPage() {
   const [form, setForm] = useState({
     subscriber_id: '',
     ampere_plan: '10A',
-    monthly_fee: 65,
+    monthly_fee: getConfiguredAmpereFee('10A', 65),
+    billing_type: 'fixed',
+    meter_number: '',
+    last_meter_reading: 0,
+    previous_balance: 0,
     start_date: getTodayISO(),
     status: 'active',
   });
@@ -44,7 +50,7 @@ export function SubscriptionsPage() {
       setRows(res.data);
       setPagination(res.pagination);
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setLoading(false);
     }
@@ -60,7 +66,11 @@ export function SubscriptionsPage() {
     setForm({
       subscriber_id: '',
       ampere_plan: '10A',
-      monthly_fee: 65,
+      monthly_fee: getConfiguredAmpereFee('10A', 65),
+      billing_type: 'fixed',
+      meter_number: '',
+      last_meter_reading: 0,
+      previous_balance: 0,
       start_date: getTodayISO(),
       status: 'active',
     });
@@ -69,7 +79,7 @@ export function SubscriptionsPage() {
       const res = await subscribersApi.list({ limit: 100 });
       setSubscribers(res.data);
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     }
   };
 
@@ -77,8 +87,12 @@ export function SubscriptionsPage() {
     setEditing(sub);
     setForm({
       subscriber_id: sub.subscriber_id,
-      ampere_plan: sub.ampere_plan,
+      ampere_plan: sub.ampere_plan || '',
       monthly_fee: sub.monthly_fee,
+      billing_type: sub.billing_type || 'fixed',
+      meter_number: sub.meter_number || '',
+      last_meter_reading: sub.last_meter_reading ?? 0,
+      previous_balance: sub.previous_balance ?? 0,
       start_date: String(sub.start_date || '').slice(0, 10),
       status: sub.status,
     });
@@ -90,7 +104,7 @@ export function SubscriptionsPage() {
     setForm((f) => ({
       ...f,
       ampere_plan: planLabel,
-      monthly_fee: preset ? preset.defaultFee : f.monthly_fee,
+      monthly_fee: preset ? getConfiguredAmpereFee(planLabel, preset.defaultFee) : f.monthly_fee,
     }));
   };
 
@@ -100,26 +114,34 @@ export function SubscriptionsPage() {
     try {
       if (editing) {
         await subscriptionsApi.update(editing.id, {
-          ampere_plan: form.ampere_plan,
+          ampere_plan: form.ampere_plan || null,
           monthly_fee: Number(form.monthly_fee),
+          billing_type: form.billing_type,
+          meter_number: form.meter_number || null,
+          last_meter_reading: Number(form.last_meter_reading),
+          previous_balance: Number(form.previous_balance),
           start_date: form.start_date,
           status: form.status,
         });
-        toast.success('Subscription plan updated.');
+        toast.success(t('Subscription plan updated.'));
       } else {
         await subscriptionsApi.create({
           subscriber_id: Number(form.subscriber_id),
-          ampere_plan: form.ampere_plan,
+          ampere_plan: form.ampere_plan || null,
           monthly_fee: Number(form.monthly_fee),
+          billing_type: form.billing_type,
+          meter_number: form.meter_number || null,
+          last_meter_reading: Number(form.last_meter_reading),
+          previous_balance: Number(form.previous_balance),
           start_date: form.start_date,
           status: form.status,
         });
-        toast.success('Subscription assigned.');
+        toast.success(t('Subscription assigned.'));
       }
       setModalOpen(false);
       await load();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setSaving(false);
     }
@@ -129,22 +151,22 @@ export function SubscriptionsPage() {
     const nextStatus = sub.status === 'active' ? 'suspended' : 'active';
     try {
       await subscriptionsApi.update(sub.id, { status: nextStatus });
-      toast.success(`${sub.subscriber_name}'s plan set to ${nextStatus}.`);
+      toast.success(`${sub.subscriber_name}: ${t('Plan status set to')} ${t(nextStatus)}.`);
       await load();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     }
   };
 
   return (
     <div>
       <PageHeader
-        title="Ampere Plans & Subscriptions"
-        description="Assign generator ampere capacities, adjust monthly fees, and control active/suspended lines."
+        title={t('Ampere Plans & Subscriptions')}
+        description={t('Assign generator ampere capacities, adjust monthly fees, and control active/suspended lines.')}
         actions={
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" />
-            Assign Plan
+            {t('Assign Plan')}
           </Button>
         }
       />
@@ -154,7 +176,7 @@ export function SubscriptionsPage() {
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input
-              placeholder="Search by subscriber name or phone..."
+              placeholder={t('Search by subscriber name or phone...')}
               value={filters.search}
               onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value, page: 1 }))}
               className="pl-9"
@@ -166,16 +188,16 @@ export function SubscriptionsPage() {
               onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value, page: 1 }))}
               className="w-36"
             >
-              <option value="">All Statuses</option>
-              <option value="active">Active</option>
-              <option value="suspended">Suspended</option>
+              <option value="">{t('All Statuses')}</option>
+              <option value="active">{t('Active')}</option>
+              <option value="suspended">{t('Suspended')}</option>
             </Select>
             <Select
               value={filters.ampere_plan}
               onChange={(e) => setFilters((f) => ({ ...f, ampere_plan: e.target.value, page: 1 }))}
               className="w-32"
             >
-              <option value="">All Plans</option>
+              <option value="">{t('All Plans')}</option>
               {AMPERE_PLANS.map((p) => (
                 <option key={p.label} value={p.label}>
                   {p.label}
@@ -189,24 +211,25 @@ export function SubscriptionsPage() {
           {loading && rows.length === 0 ? (
             <div className="flex items-center justify-center py-16 text-sm text-slate-500">
               <Loader2 className="h-4 w-4 animate-spin mr-2" />
-              Loading subscriptions...
+              {t('Loading subscriptions...')}
             </div>
           ) : rows.length === 0 ? (
             <EmptyState
               icon={Gauge}
-              title="No subscriptions found"
-              description="Assign an ampere plan to a subscriber to start monthly billing."
+              title={t('No subscriptions found')}
+              description={t('Assign an ampere plan to a subscriber to start monthly billing.')}
             />
           ) : (
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-line">
                 <tr>
-                  <th className="px-4 py-3">Subscriber</th>
-                  <th className="px-4 py-3">Ampere Plan</th>
-                  <th className="px-4 py-3 text-right">Monthly Fee</th>
-                  <th className="px-4 py-3">Start Date</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="px-4 py-3">{t('Subscriber')}</th>
+                  <th className="px-4 py-3">{t('Ampere Plan')}</th>
+                  <th className="px-4 py-3">{t('Billing Type')}</th>
+                  <th className="px-4 py-3 text-right">{t('Monthly Fee')}</th>
+                  <th className="px-4 py-3">{t('Start Date')}</th>
+                  <th className="px-4 py-3">{t('Status')}</th>
+                  <th className="px-4 py-3 text-right">{t('Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -224,8 +247,14 @@ export function SubscriptionsPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3">
+                      <Badge status={sub.billing_type || 'fixed'} />
+                      {sub.meter_number && (
+                        <div className="mt-1 font-mono text-[11px] text-slate-500">{sub.meter_number}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
                       <span className="inline-flex rounded border border-line bg-slate-50 px-2 py-0.5 font-mono text-xs font-bold text-slate-900">
-                        {sub.ampere_plan}
+                        {sub.ampere_plan || '—'}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-slate-900 tabular">
@@ -240,13 +269,13 @@ export function SubscriptionsPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1.5">
                         <Button variant="secondary" size="sm" onClick={() => toggleStatus(sub)}>
-                          {sub.status === 'active' ? 'Suspend' : 'Activate'}
+                          {t(sub.status === 'active' ? 'Suspend' : 'Activate')}
                         </Button>
                         <button
                           type="button"
                           onClick={() => openEdit(sub)}
                           className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                          title="Edit Subscription"
+                          title={t('Edit Subscription')}
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
@@ -270,18 +299,18 @@ export function SubscriptionsPage() {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? `Edit Plan — ${editing.subscriber_name}` : 'Assign Ampere Plan'}
+        title={editing ? `${t('Edit Plan')} — ${editing.subscriber_name}` : t('Assign Ampere Plan')}
         size="sm"
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           {!editing && (
-            <Field label="Subscriber" required>
+            <Field label={t('Subscriber')} required>
               <Select
                 value={form.subscriber_id}
                 onChange={(e) => setForm((f) => ({ ...f, subscriber_id: e.target.value }))}
                 required
               >
-                <option value="">Select a subscriber...</option>
+                <option value="">{t('Select a subscriber...')}</option>
                 {subscribers.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.full_name} ({s.phone_number})
@@ -292,11 +321,13 @@ export function SubscriptionsPage() {
           )}
 
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Ampere Plan" required>
+            <Field label={t('Ampere Plan')} required={form.billing_type === 'fixed'}>
               <Select
-                value={form.ampere_plan}
+                value={form.ampere_plan || ''}
                 onChange={(e) => handlePlanChange(e.target.value)}
+                required={form.billing_type === 'fixed'}
               >
+                <option value="">{t('No Ampere Plan')}</option>
                 {AMPERE_PLANS.map((p) => (
                   <option key={p.label} value={p.label}>
                     {p.label}
@@ -304,7 +335,7 @@ export function SubscriptionsPage() {
                 ))}
               </Select>
             </Field>
-            <Field label="Monthly Fee ($)" required>
+            <Field label={t('Monthly Fee ($)')} required>
               <Input
                 type="number"
                 step="0.01"
@@ -316,8 +347,49 @@ export function SubscriptionsPage() {
             </Field>
           </div>
 
+          <Field label={t('Billing Type')} required>
+            <Select
+              value={form.billing_type}
+              onChange={(e) => setForm((f) => ({ ...f, billing_type: e.target.value }))}
+            >
+              <option value="fixed">{t('Fixed amperage')}</option>
+              <option value="metered">{t('Meter-based (kWh)')}</option>
+            </Select>
+          </Field>
+          {form.billing_type === 'metered' && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t('Meter Number')}>
+                  <Input
+                    value={form.meter_number}
+                    onChange={(e) => setForm((f) => ({ ...f, meter_number: e.target.value }))}
+                    maxLength={50}
+                  />
+                </Field>
+                <Field label={t('Previous Reading (kWh)')}>
+                  <Input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.last_meter_reading}
+                    onChange={(e) => setForm((f) => ({ ...f, last_meter_reading: e.target.value }))}
+                  />
+                </Field>
+              </div>
+              <Field label={t('Previous Balance / Arrears')}>
+                <Input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={form.previous_balance}
+                  onChange={(e) => setForm((f) => ({ ...f, previous_balance: e.target.value }))}
+                />
+              </Field>
+            </>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Start Date" required>
+            <Field label={t('Start Date')} required>
               <Input
                 type="date"
                 value={form.start_date}
@@ -325,23 +397,23 @@ export function SubscriptionsPage() {
                 required
               />
             </Field>
-            <Field label="Status" required>
+            <Field label={t('Status')} required>
               <Select
                 value={form.status}
                 onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}
               >
-                <option value="active">Active</option>
-                <option value="suspended">Suspended</option>
+                <option value="active">{t('Active')}</option>
+                <option value="suspended">{t('Suspended')}</option>
               </Select>
             </Field>
           </div>
 
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setModalOpen(false)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" loading={saving}>
-              {editing ? 'Save Changes' : 'Assign Plan'}
+              {t(editing ? 'Save Changes' : 'Assign Plan')}
             </Button>
           </div>
         </form>

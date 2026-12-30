@@ -3,12 +3,14 @@ import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, Check, XCircle, Printer, Plus } from 'lucide-react';
 import { billsApi, subscribersApi, subscriptionsApi } from '../../api/index.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import { useLanguage } from '../../context/LanguageContext.jsx';
 import { AMPERE_PLANS } from '../../utils/constants.js';
 import {
   formatBillingMonth,
   formatCurrency,
   formatDate,
   formatDateTime,
+  getConfiguredAmpereFee,
   getTodayISO,
 } from '../../utils/format.js';
 import { PageHeader } from '../../components/layout/AppShell.jsx';
@@ -21,13 +23,14 @@ import { ReceiptModal } from '../../components/billing/ReceiptModal.jsx';
 export function SubscriberDetailPage() {
   const { id } = useParams();
   const toast = useToast();
+  const { t } = useLanguage();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [receiptBill, setReceiptBill] = useState(null);
   const [planModal, setPlanModal] = useState(false);
   const [planForm, setPlanForm] = useState({
     ampere_plan: '10A',
-    monthly_fee: 65,
+    monthly_fee: getConfiguredAmpereFee('10A', 65),
     start_date: getTodayISO(),
   });
   const [saving, setSaving] = useState(false);
@@ -38,7 +41,7 @@ export function SubscriberDetailPage() {
       const res = await subscribersApi.get(id);
       setData(res);
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setLoading(false);
     }
@@ -52,10 +55,10 @@ export function SubscriberDetailPage() {
     const nextStatus = bill.payment_status === 'paid' ? 'unpaid' : 'paid';
     try {
       await billsApi.updateStatus(bill.id, nextStatus);
-      toast.success(`Bill ${bill.billing_month} marked as ${nextStatus}.`);
+      toast.success(`${t('Bill')} ${bill.billing_month} ${t('marked as')} ${t(nextStatus)}.`);
       await load();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     }
   };
 
@@ -63,10 +66,10 @@ export function SubscriberDetailPage() {
     const nextStatus = sub.status === 'active' ? 'suspended' : 'active';
     try {
       await subscriptionsApi.update(sub.id, { status: nextStatus });
-      toast.success(`Subscription marked as ${nextStatus}.`);
+      toast.success(`${t('Subscription marked as')} ${t(nextStatus)}.`);
       await load();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     }
   };
 
@@ -81,11 +84,11 @@ export function SubscriberDetailPage() {
         start_date: planForm.start_date,
         status: 'active',
       });
-      toast.success('Subscription assigned successfully.');
+      toast.success(t('Subscription assigned successfully.'));
       setPlanModal(false);
       await load();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setSaving(false);
     }
@@ -95,7 +98,7 @@ export function SubscriberDetailPage() {
     return (
       <div className="flex items-center justify-center py-20 text-sm text-slate-500">
         <Loader2 className="h-4 w-4 animate-spin mr-2" />
-        Loading subscriber details...
+        {t('Loading subscriber details...')}
       </div>
     );
   }
@@ -103,9 +106,9 @@ export function SubscriberDetailPage() {
   if (!data?.subscriber) {
     return (
       <div className="py-12 text-center">
-        <p className="text-sm text-slate-600">Subscriber not found.</p>
+        <p className="text-sm text-slate-600">{t('Subscriber not found.')}</p>
         <Link to="/admin/subscribers" className="mt-3 inline-block text-sm font-semibold underline">
-          Back to Subscribers
+          {t('Back to Subscribers')}
         </Link>
       </div>
     );
@@ -120,17 +123,17 @@ export function SubscriberDetailPage() {
         to="/admin/subscribers"
         className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900"
       >
-        <ArrowLeft className="h-3.5 w-3.5" /> Back to Subscribers
+        <ArrowLeft className="h-3.5 w-3.5" /> {t('Back to Subscribers')}
       </Link>
 
       <PageHeader
         title={subscriber.full_name}
-        description={`${subscriber.phone_number}${subscriber.email ? ` · ${subscriber.email}` : ''} · Joined ${formatDate(subscriber.created_at)}`}
+        description={`${subscriber.phone_number}${subscriber.email ? ` · ${subscriber.email}` : ''} · ${t('Joined')} ${formatDate(subscriber.created_at)}`}
         actions={
           !activeSub && (
             <Button onClick={() => setPlanModal(true)}>
               <Plus className="h-4 w-4" />
-              Assign Ampere Plan
+              {t('Assign Ampere Plan')}
             </Button>
           )
         }
@@ -140,11 +143,11 @@ export function SubscriberDetailPage() {
         {/* Subscriptions */}
         <section className="rounded-lg border border-line bg-surface shadow-xs overflow-hidden">
           <div className="border-b border-line px-4 py-3.5">
-            <h2 className="text-sm font-semibold text-slate-900">Subscriptions</h2>
+            <h2 className="text-sm font-semibold text-slate-900">{t('Subscriptions')}</h2>
           </div>
           {subscriptions.length === 0 ? (
             <p className="px-4 py-8 text-center text-xs text-slate-500">
-              No subscription assigned yet.
+              {t('No subscription assigned yet.')}
             </p>
           ) : (
             <div className="divide-y divide-line">
@@ -155,14 +158,20 @@ export function SubscriberDetailPage() {
                 >
                   <div className="flex items-center gap-4">
                     <div className="rounded-md border border-line bg-slate-50 px-3 py-1.5 font-mono text-base font-bold text-slate-900">
-                      {sub.ampere_plan}
+                      {sub.ampere_plan || '—'}
                     </div>
                     <div>
                       <div className="text-sm font-semibold text-slate-900 tabular">
-                        {formatCurrency(sub.monthly_fee)} / month
+                        {formatCurrency(sub.monthly_fee)} / {t('month')}
                       </div>
                       <div className="text-xs text-slate-500">
-                        Started {formatDate(sub.start_date)}
+                        {t('Started')} {formatDate(sub.start_date)}
+                        {sub.billing_type === 'metered' && (
+                          <div className="mt-1 text-[11px] text-slate-500">
+                            {t('Meter Number')}: {sub.meter_number || '—'} · {t('Previous Reading')}: {Number(sub.last_meter_reading || 0).toFixed(2)} kWh
+                            {Number(sub.previous_balance) > 0 && ` · ${t('Arrears')}: ${formatCurrency(sub.previous_balance)}`}
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -173,7 +182,7 @@ export function SubscriberDetailPage() {
                       size="sm"
                       onClick={() => toggleSubscriptionStatus(sub)}
                     >
-                      {sub.status === 'active' ? 'Suspend' : 'Reactivate'}
+                      {t(sub.status === 'active' ? 'Suspend' : 'Reactivate')}
                     </Button>
                   </div>
                 </div>
@@ -185,23 +194,24 @@ export function SubscriberDetailPage() {
         {/* Bill History */}
         <section className="rounded-lg border border-line bg-surface shadow-xs overflow-hidden">
           <div className="border-b border-line px-4 py-3.5">
-            <h2 className="text-sm font-semibold text-slate-900">Bill History</h2>
+            <h2 className="text-sm font-semibold text-slate-900">{t('Bill History')}</h2>
           </div>
           {bills.length === 0 ? (
             <p className="px-4 py-8 text-center text-xs text-slate-500">
-              No bills generated for this subscriber yet.
+              {t('No bills generated for this subscriber yet.')}
             </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-line">
                   <tr>
-                    <th className="px-4 py-2.5">Month</th>
-                    <th className="px-4 py-2.5">Plan</th>
-                    <th className="px-4 py-2.5 text-right">Amount</th>
-                    <th className="px-4 py-2.5">Status</th>
-                    <th className="px-4 py-2.5">Paid At</th>
-                    <th className="px-4 py-2.5 text-right">Actions</th>
+                    <th className="px-4 py-2.5">{t('Month')}</th>
+                    <th className="px-4 py-2.5">{t('Plan')}</th>
+                    <th className="px-4 py-2.5">{t('kWh Used')}</th>
+                    <th className="px-4 py-2.5 text-right">{t('Amount')}</th>
+                    <th className="px-4 py-2.5">{t('Status')}</th>
+                    <th className="px-4 py-2.5">{t('Paid At')}</th>
+                    <th className="px-4 py-2.5 text-right">{t('Actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -214,7 +224,10 @@ export function SubscriberDetailPage() {
                         </span>
                       </td>
                       <td className="px-4 py-3 font-mono text-xs text-slate-700">
-                        {bill.ampere_plan}
+                        {bill.ampere_plan || '—'}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-slate-700">
+                        {bill.kwh_consumed === null ? '—' : `${Number(bill.kwh_consumed).toFixed(2)} kWh`}
                       </td>
                       <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-slate-900 tabular">
                         {formatCurrency(bill.amount_due)}
@@ -240,7 +253,7 @@ export function SubscriberDetailPage() {
                             }
                           >
                             <Printer className="h-3.5 w-3.5" />
-                            Receipt
+                            {t('Receipt')}
                           </Button>
                           <Button
                             variant={bill.payment_status === 'paid' ? 'secondary' : 'success'}
@@ -250,12 +263,12 @@ export function SubscriberDetailPage() {
                             {bill.payment_status === 'paid' ? (
                               <>
                                 <XCircle className="h-3.5 w-3.5" />
-                                Mark Unpaid
+                                {t('Mark Unpaid')}
                               </>
                             ) : (
                               <>
                                 <Check className="h-3.5 w-3.5" />
-                                Mark Paid
+                                {t('Mark Paid')}
                               </>
                             )}
                           </Button>
@@ -273,11 +286,11 @@ export function SubscriberDetailPage() {
       <Modal
         open={planModal}
         onClose={() => setPlanModal(false)}
-        title="Assign Ampere Plan"
+        title={t('Assign Ampere Plan')}
         size="sm"
       >
         <form onSubmit={handleCreateSubscription} className="space-y-4">
-          <Field label="Ampere Plan" required>
+          <Field label={t('Ampere Plan')} required>
             <Select
               value={planForm.ampere_plan}
               onChange={(e) => {
@@ -285,18 +298,18 @@ export function SubscriberDetailPage() {
                 setPlanForm((f) => ({
                   ...f,
                   ampere_plan: e.target.value,
-                  monthly_fee: preset ? preset.defaultFee : f.monthly_fee,
+                  monthly_fee: preset ? getConfiguredAmpereFee(e.target.value, preset.defaultFee) : f.monthly_fee,
                 }));
               }}
             >
               {AMPERE_PLANS.map((p) => (
                 <option key={p.label} value={p.label}>
-                  {p.label} — Default {formatCurrency(p.defaultFee)}
+                  {p.label} — {t('Default')} {formatCurrency(getConfiguredAmpereFee(p.label, p.defaultFee))}
                 </option>
               ))}
             </Select>
           </Field>
-          <Field label="Monthly Fee ($)" required>
+          <Field label={t('Monthly Fee ($)')} required>
             <Input
               type="number"
               step="0.01"
@@ -306,7 +319,7 @@ export function SubscriberDetailPage() {
               required
             />
           </Field>
-          <Field label="Start Date" required>
+          <Field label={t('Start Date')} required>
             <Input
               type="date"
               value={planForm.start_date}
@@ -316,16 +329,20 @@ export function SubscriberDetailPage() {
           </Field>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setPlanModal(false)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" loading={saving}>
-              Assign Plan
+              {t('Assign Plan')}
             </Button>
           </div>
         </form>
       </Modal>
 
-      <ReceiptModal bill={receiptBill} onClose={() => setReceiptBill(null)} />
+      <ReceiptModal
+        bill={receiptBill}
+        onClose={() => setReceiptBill(null)}
+        canShareWhatsApp
+      />
     </div>
   );
 }

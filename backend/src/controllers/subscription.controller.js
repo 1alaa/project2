@@ -5,7 +5,7 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 const SUBSCRIPTION_RETURNING = `
   id, subscriber_id, ampere_plan, monthly_fee, billing_type, phase_type,
   meter_number, meter_max_value, last_meter_reading, kwh_rate_override,
-  is_mountain_zone, start_date, status, created_at
+  previous_balance, last_updated_date, is_mountain_zone, note, start_date, status, created_at
 `;
 
 export const listSubscriptions = asyncHandler(async (req, res) => {
@@ -54,8 +54,11 @@ export const listSubscriptions = asyncHandler(async (req, res) => {
         s.meter_number,
         s.meter_max_value,
         s.last_meter_reading,
+        s.previous_balance,
+        s.last_updated_date,
         s.kwh_rate_override,
         s.is_mountain_zone,
+        s.note,
         s.start_date,
         s.status,
         s.created_at,
@@ -92,8 +95,10 @@ export const createSubscription = asyncHandler(async (req, res) => {
     meter_number,
     meter_max_value,
     last_meter_reading,
+    previous_balance,
     kwh_rate_override,
     is_mountain_zone,
+    note,
     start_date,
     status,
   } = req.body;
@@ -110,13 +115,13 @@ export const createSubscription = asyncHandler(async (req, res) => {
     `INSERT INTO subscriptions (
        subscriber_id, ampere_plan, monthly_fee, billing_type, phase_type,
        meter_number, meter_max_value, last_meter_reading, kwh_rate_override,
-       is_mountain_zone, start_date, status
+       previous_balance, is_mountain_zone, start_date, status, note
      )
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::date, CURRENT_DATE), $12)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::date, CURRENT_DATE), $13, $14)
      RETURNING ${SUBSCRIPTION_RETURNING}`,
     [
       subscriber_id,
-      ampere_plan,
+      ampere_plan ?? null,
       monthly_fee,
       billing_type || 'fixed',
       phase_type || 'single',
@@ -124,9 +129,11 @@ export const createSubscription = asyncHandler(async (req, res) => {
       meter_max_value ?? 99999,
       last_meter_reading ?? 0,
       kwh_rate_override ?? null,
+      previous_balance ?? 0,
       Boolean(is_mountain_zone),
       start_date || null,
       status || 'active',
+      note ?? null,
     ]
   );
 
@@ -146,8 +153,10 @@ export const updateSubscription = asyncHandler(async (req, res) => {
     'meter_number',
     'meter_max_value',
     'last_meter_reading',
+    'previous_balance',
     'kwh_rate_override',
     'is_mountain_zone',
+    'note',
     'status',
   ];
 

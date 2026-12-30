@@ -15,6 +15,7 @@ import { NotificationsPage } from './pages/admin/NotificationsPage.jsx';
 import { SubscriberDashboardPage } from './pages/subscriber/SubscriberDashboardPage.jsx';
 import { SubscriberBillsPage } from './pages/subscriber/SubscriberBillsPage.jsx';
 import { NotFoundPage } from './pages/NotFoundPage.jsx';
+import { PricingSettingsPage } from './pages/admin/PricingSettingsPage.jsx';
 
 function FullPageLoader() {
   return (
@@ -88,6 +89,7 @@ export default function App() {
         <Route path="subscriptions" element={<SubscriptionsPage />} />
         <Route path="meter-readings" element={<MeterReadingsPage />} />
         <Route path="tariffs" element={<TariffsPage />} />
+        <Route path="pricing-settings" element={<PricingSettingsPage />} />
         <Route path="bills" element={<BillsPage />} />
         <Route path="notifications" element={<NotificationsPage />} />
       </Route>

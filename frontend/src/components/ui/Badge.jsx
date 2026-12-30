@@ -1,4 +1,5 @@
 import { cn } from '../../utils/format.js';
+import { useLanguage } from '../../context/LanguageContext.jsx';
 
 const STYLES = {
   paid: 'bg-emerald-50 text-emerald-800 border-emerald-200',
@@ -20,6 +21,8 @@ const STYLES = {
 };
 
 const LABELS = {
+  admin: 'Admin',
+  subscriber: 'Subscriber',
   paid: 'Paid',
   unpaid: 'Unpaid',
   active: 'Active',
@@ -36,9 +39,11 @@ const LABELS = {
   estimated: 'Estimated',
   rollover: 'Rollover',
   replacement: 'Replaced',
+  partial: 'Partial',
 };
 
 export function Badge({ status, children, className = '' }) {
+  const { t } = useLanguage();
   const key = String(status || '').toLowerCase();
   return (
     <span
@@ -48,7 +53,7 @@ export function Badge({ status, children, className = '' }) {
         className
       )}
     >
-      {children || LABELS[key] || status}
+      {children || t(LABELS[key] || status)}
     </span>
   );
 }

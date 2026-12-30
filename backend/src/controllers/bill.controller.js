@@ -2,11 +2,12 @@ import { pool, query } from '../config/db.js';
 import { sendBillNotification } from '../services/notification.service.js';
 import { ApiError } from '../utils/apiError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { calculateMeterBillAmount, resolveFixedAmpFee } from '../utils/pricing.js';
 
 const round2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const round4 = (n) => Math.round((Number(n) + Number.EPSILON) * 10000) / 10000;
 
-function resolveEffectiveRate(sub, tariff, readingOverride = null) {
+function resolveEffectiveRate(sub, tariff, readingOverride = null, globalRate = null) {
   if (readingOverride !== null && readingOverride !== undefined) {
     return { rate: round4(readingOverride), source: 'reading_override' };
   }
@@ -14,6 +15,9 @@ function resolveEffectiveRate(sub, tariff, readingOverride = null) {
     return { rate: round4(sub.kwh_rate_override), source: 'subscriber_override' };
   }
   if (!tariff) {
+    if (globalRate !== null && globalRate !== undefined) {
+      return { rate: round4(globalRate), source: 'global_default' };
+    }
     return { rate: null, source: 'missing_tariff' };
   }
   const baseRate = Number(tariff.kwh_rate);
@@ -74,7 +78,11 @@ export const listBills = asyncHandler(async (req, res) => {
         b.current_reading,
         b.kwh_consumed,
         b.kwh_rate_applied,
+        b.consumption_cost_applied,
         b.base_fee_applied,
+        b.arrears_applied,
+        b.paid_amount,
+        GREATEST(b.amount_due - b.paid_amount, 0) AS remaining_amount,
         b.reading_type,
         b.is_anomaly,
         b.notes,
@@ -84,7 +92,7 @@ export const listBills = asyncHandler(async (req, res) => {
         b.created_at,
         s.ampere_plan,
         s.phase_type,
-        s.meter_number,
+        COALESCE(b.meter_number_applied, s.meter_number) AS meter_number,
         s.monthly_fee,
         s.is_mountain_zone,
         s.status AS subscription_status,
@@ -125,7 +133,11 @@ export const getBillById = asyncHandler(async (req, res) => {
       b.current_reading,
       b.kwh_consumed,
       b.kwh_rate_applied,
+      b.consumption_cost_applied,
       b.base_fee_applied,
+      b.arrears_applied,
+      b.paid_amount,
+      GREATEST(b.amount_due - b.paid_amount, 0) AS remaining_amount,
       b.reading_type,
       b.is_anomaly,
       b.notes,
@@ -135,7 +147,7 @@ export const getBillById = asyncHandler(async (req, res) => {
       b.created_at,
       s.ampere_plan,
       s.phase_type,
-      s.meter_number,
+      COALESCE(b.meter_number_applied, s.meter_number) AS meter_number,
       s.monthly_fee,
       s.is_mountain_zone,
       s.start_date,
@@ -313,7 +325,7 @@ export const generateMonthlyBills = asyncHandler(async (req, res) => {
 export const getMeterSheet = asyncHandler(async (req, res) => {
   const { month } = req.query;
 
-  const [tariffRes, subsRes] = await Promise.all([
+  const [tariffRes, subsRes, pricingRes] = await Promise.all([
     query(
       `SELECT id, billing_month, kwh_rate, mountain_surcharge_pct, exchange_rate, notes
        FROM monthly_tariffs
@@ -325,11 +337,13 @@ export const getMeterSheet = asyncHandler(async (req, res) => {
         s.id AS subscription_id,
         s.subscriber_id,
         s.ampere_plan,
-        s.monthly_fee AS base_fee,
+        s.monthly_fee,
         s.phase_type,
         s.meter_number,
         s.meter_max_value,
         s.last_meter_reading,
+        s.previous_balance,
+        s.last_updated_date,
         s.kwh_rate_override,
         s.is_mountain_zone,
         u.full_name AS subscriber_name,
@@ -353,6 +367,7 @@ export const getMeterSheet = asyncHandler(async (req, res) => {
         existing.current_reading AS existing_current_reading,
         existing.kwh_consumed AS existing_kwh_consumed,
         existing.kwh_rate_applied AS existing_kwh_rate_applied,
+        existing.consumption_cost_applied AS existing_consumption_cost_applied,
         existing.base_fee_applied AS existing_base_fee_applied,
         existing.reading_type AS existing_reading_type,
         existing.is_anomaly AS existing_is_anomaly,
@@ -367,14 +382,23 @@ export const getMeterSheet = asyncHandler(async (req, res) => {
        ORDER BY COALESCE(s.meter_number, 'ZZZ'), u.full_name`,
       [month]
     ),
+    query(
+      `SELECT price_per_kwh, fixed_fee_by_amp, enable_fixed_amp_fee, currency_label
+       FROM pricing_settings WHERE id = 1`
+    ),
   ]);
 
   const tariff = tariffRes.rows[0] || null;
+  const pricing = pricingRes.rows[0] || null;
 
   const rows = subsRes.rows.map((row) => {
-    const rateInfo = resolveEffectiveRate(row, tariff);
+    const rateInfo = resolveEffectiveRate(row, tariff, null, pricing?.price_per_kwh);
+    const fixedFee = resolveFixedAmpFee(pricing, row.ampere_plan);
     return {
       ...row,
+      base_fee: fixedFee.amount,
+      fixed_fee_enabled: fixedFee.enabled,
+      fixed_fee_configured: fixedFee.configured,
       effective_kwh_rate: rateInfo.rate,
       rate_source: rateInfo.source,
     };
@@ -383,6 +407,7 @@ export const getMeterSheet = asyncHandler(async (req, res) => {
   res.status(200).json({
     billing_month: month,
     tariff,
+    pricing_settings: pricing,
     subscriptions: rows,
   });
 });
@@ -409,6 +434,11 @@ export const submitMeterReadings = asyncHandler(async (req, res) => {
       [billing_month]
     );
     const tariff = tariffRes.rows[0] || null;
+    const pricingRes = await client.query(
+      `SELECT price_per_kwh, fixed_fee_by_amp, enable_fixed_amp_fee
+       FROM pricing_settings WHERE id = 1`
+    );
+    const pricing = pricingRes.rows[0] || null;
 
     for (const entry of readings) {
       const subRes = await client.query(
@@ -421,6 +451,7 @@ export const submitMeterReadings = asyncHandler(async (req, res) => {
           s.meter_number,
           s.meter_max_value,
           s.last_meter_reading,
+          s.previous_balance,
           s.kwh_rate_override,
           s.is_mountain_zone,
           u.full_name,
@@ -456,7 +487,12 @@ export const submitMeterReadings = asyncHandler(async (req, res) => {
         continue;
       }
 
-      const rateInfo = resolveEffectiveRate(sub, tariff, entry.kwh_rate_override);
+      const rateInfo = resolveEffectiveRate(
+        sub,
+        tariff,
+        entry.kwh_rate_override,
+        pricing?.price_per_kwh
+      );
       if (rateInfo.rate === null) {
         throw ApiError.badRequest(
           `No monthly kWh tariff found for ${billing_month}. Set the tariff first or enter a rate override.`
@@ -482,14 +518,10 @@ export const submitMeterReadings = asyncHandler(async (req, res) => {
         const oldFinal = Number(entry.old_meter_final);
         const newStart = Number(entry.new_meter_start);
         if (oldFinal < prevReading) {
-          throw ApiError.badRequest(
-            `Old meter final reading (${oldFinal}) cannot be less than previous reading (${prevReading}) for ${sub.full_name}.`
-          );
+          throw ApiError.badRequest('Old meter final reading cannot be less than previous reading.');
         }
         if (currReading < newStart) {
-          throw ApiError.badRequest(
-            `New meter current reading (${currReading}) cannot be less than install start reading (${newStart}) for ${sub.full_name}.`
-          );
+          throw ApiError.badRequest('New meter current reading cannot be less than install start reading.');
         }
         kwhConsumed = round2(oldFinal - prevReading + (currReading - newStart));
         const swapNote = `Meter replaced: old ${sub.meter_number || 'N/A'} (${prevReading} → ${oldFinal}), new ${entry.new_meter_number || sub.meter_number || 'N/A'} (${newStart} → ${currReading}).`;
@@ -505,9 +537,7 @@ export const submitMeterReadings = asyncHandler(async (req, res) => {
       } else {
         // actual or estimated
         if (currReading < prevReading) {
-          throw ApiError.badRequest(
-            `Current reading (${currReading}) cannot be less than previous reading (${prevReading}) for ${sub.full_name}. Select "Rollover" or "Replacement" if applicable.`
-          );
+          throw ApiError.badRequest('Current reading cannot be less than previous reading.');
         }
         kwhConsumed = round2(currReading - prevReading);
         if (entry.reading_type === 'estimated') {
@@ -534,11 +564,23 @@ export const submitMeterReadings = asyncHandler(async (req, res) => {
       const avgKwh = Number(avgRes.rows[0].avg_kwh || 0);
       const isAnomaly = avgKwh > 0 && kwhConsumed > avgKwh * 2.5;
 
-      const baseFee =
-        entry.base_fee_override !== null && entry.base_fee_override !== undefined
-          ? round2(entry.base_fee_override)
-          : round2(sub.monthly_fee);
-      const amountDue = round2(baseFee + kwhConsumed * rateInfo.rate);
+      const fixedFee = resolveFixedAmpFee(pricing, sub.ampere_plan);
+      if (fixedFee.enabled && !fixedFee.configured && entry.base_fee_override == null) {
+        throw ApiError.badRequest(
+          'A fixed fee must be configured for this ampere plan before issuing bills.'
+        );
+      }
+      const baseFee = fixedFee.enabled
+        ? round2(entry.base_fee_override ?? fixedFee.amount)
+        : 0;
+      const arrears = round2(sub.previous_balance || 0);
+      const { consumptionCost, totalAmount } = calculateMeterBillAmount({
+        consumptionKwh: kwhConsumed,
+        pricePerKwh: rateInfo.rate,
+        fixedFee: baseFee,
+        arrears,
+      });
+      const amountDue = totalAmount;
 
       if (rateInfo.source === 'mountain_zone' && !autoNote.includes('Mountain')) {
         const mNote = `Mountain zone (+${tariff.mountain_surcharge_pct}%) applied.`;
@@ -549,13 +591,15 @@ export const submitMeterReadings = asyncHandler(async (req, res) => {
         `INSERT INTO bills (
            subscription_id, billing_month, billing_type,
            previous_reading, current_reading, kwh_consumed,
-           kwh_rate_applied, base_fee_applied, reading_type,
+           kwh_rate_applied, consumption_cost_applied, base_fee_applied, arrears_applied, paid_amount,
+           meter_number_applied, meter_number_previous, reading_type,
            is_anomaly, notes, amount_due, payment_status, paid_at
          )
-         VALUES ($1, $2, 'metered', $3, $4, $5, $6, $7, $8, $9, $10, $11, 'unpaid', NULL)
+         VALUES ($1, $2, 'metered', $3, $4, $5, $6, $7, $8, $9, 0, $10, $11, $12, $13, $14, $15, 'unpaid', NULL)
          RETURNING id, subscription_id, billing_month, billing_type,
                    previous_reading, current_reading, kwh_consumed,
-                   kwh_rate_applied, base_fee_applied, reading_type,
+                   kwh_rate_applied, consumption_cost_applied, base_fee_applied, arrears_applied, paid_amount,
+                   meter_number_applied, meter_number_previous, reading_type,
                    is_anomaly, notes, amount_due, payment_status, paid_at, created_at`,
         [
           sub.id,
@@ -564,7 +608,13 @@ export const submitMeterReadings = asyncHandler(async (req, res) => {
           currReading,
           kwhConsumed,
           rateInfo.rate,
+          consumptionCost,
           baseFee,
+          arrears,
+          entry.reading_type === 'replacement' && entry.new_meter_number
+            ? entry.new_meter_number
+            : sub.meter_number,
+          sub.meter_number,
           entry.reading_type,
           isAnomaly,
           autoNote || null,
@@ -576,13 +626,16 @@ export const submitMeterReadings = asyncHandler(async (req, res) => {
       if (entry.reading_type === 'replacement' && entry.new_meter_number) {
         await client.query(
           `UPDATE subscriptions
-           SET last_meter_reading = $1, meter_number = $2
+           SET last_meter_reading = $1, meter_number = $2,
+               last_updated_date = CURRENT_DATE, previous_balance = 0
            WHERE id = $3`,
           [currReading, entry.new_meter_number, sub.id]
         );
       } else {
         await client.query(
-          `UPDATE subscriptions SET last_meter_reading = $1 WHERE id = $2`,
+          `UPDATE subscriptions
+           SET last_meter_reading = $1, last_updated_date = CURRENT_DATE, previous_balance = 0
+           WHERE id = $2`,
           [currReading, sub.id]
         );
       }
@@ -635,13 +688,40 @@ export const submitMeterReadings = asyncHandler(async (req, res) => {
 
 export const updateBillStatus = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const { payment_status } = req.body;
+  const { payment_status, paid_amount } = req.body;
+  if (payment_status === 'partial') {
+    const current = await query(`SELECT amount_due FROM bills WHERE id = $1`, [id]);
+    if (current.rowCount === 0) {
+      throw ApiError.notFound('Bill not found.');
+    }
+    if (paid_amount === undefined || Number(paid_amount) <= 0 || Number(paid_amount) >= Number(current.rows[0].amount_due)) {
+      throw ApiError.badRequest('A partial payment must be greater than zero and less than the bill total.');
+    }
+  }
+  const amountPaid =
+    payment_status === 'paid'
+      ? undefined
+      : payment_status === 'unpaid'
+        ? 0
+        : Number(paid_amount);
 
   const result = await query(
     `UPDATE bills b
      SET
-       payment_status = $1::varchar,
-       paid_at = CASE WHEN $1::varchar = 'paid' THEN NOW() ELSE NULL END
+       paid_amount = CASE
+         WHEN $1::varchar = 'paid' THEN b.amount_due
+         WHEN $1::varchar = 'unpaid' THEN 0
+         ELSE LEAST($3, b.amount_due)
+       END,
+       payment_status = CASE
+         WHEN $1::varchar = 'paid' OR ($1::varchar = 'partial' AND $3 >= b.amount_due) THEN 'paid'
+         WHEN $1::varchar = 'unpaid' OR $3 = 0 THEN 'unpaid'
+         ELSE 'partial'
+       END,
+       paid_at = CASE
+         WHEN $1::varchar = 'paid' OR ($1::varchar = 'partial' AND $3 >= b.amount_due) THEN NOW()
+         ELSE NULL
+       END
      FROM subscriptions s
      JOIN users u ON u.id = s.subscriber_id
      WHERE b.id = $2 AND s.id = b.subscription_id
@@ -654,7 +734,11 @@ export const updateBillStatus = asyncHandler(async (req, res) => {
        b.current_reading,
        b.kwh_consumed,
        b.kwh_rate_applied,
+       b.consumption_cost_applied,
        b.base_fee_applied,
+       b.arrears_applied,
+       b.paid_amount,
+       GREATEST(b.amount_due - b.paid_amount, 0) AS remaining_amount,
        b.reading_type,
        b.is_anomaly,
        b.notes,
@@ -663,12 +747,12 @@ export const updateBillStatus = asyncHandler(async (req, res) => {
        b.paid_at,
        b.created_at,
        s.ampere_plan,
-       s.meter_number,
+       COALESCE(b.meter_number_applied, s.meter_number) AS meter_number,
        s.subscriber_id,
        u.full_name AS subscriber_name,
        u.email AS subscriber_email,
        u.phone_number AS subscriber_phone`,
-    [payment_status, id]
+    [payment_status, id, amountPaid]
   );
 
   if (result.rowCount === 0) {
@@ -677,7 +761,7 @@ export const updateBillStatus = asyncHandler(async (req, res) => {
 
   const bill = result.rows[0];
 
-  if (payment_status === 'paid') {
+  if (bill.payment_status === 'paid') {
     void sendBillNotification({
       userId: bill.subscriber_id,
       billId: bill.id,
@@ -697,14 +781,78 @@ export const updateBillStatus = asyncHandler(async (req, res) => {
 
 export const deleteBill = asyncHandler(async (req, res) => {
   const { id } = req.params;
-  const result = await query(`DELETE FROM bills WHERE id = $1 RETURNING id`, [id]);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const billResult = await client.query(
+      `SELECT b.id, b.subscription_id, b.billing_month, b.billing_type,
+              b.previous_reading, b.arrears_applied, b.reading_type,
+              b.meter_number_previous
+       FROM bills b
+       JOIN subscriptions s ON s.id = b.subscription_id
+       WHERE b.id = $1
+       FOR UPDATE OF s`,
+      [id]
+    );
+    if (billResult.rowCount === 0) {
+      throw ApiError.notFound('Bill not found.');
+    }
 
-  if (result.rowCount === 0) {
-    throw ApiError.notFound('Bill not found.');
+    const bill = billResult.rows[0];
+    if (bill.billing_type === 'metered') {
+      const laterBill = await client.query(
+        `SELECT 1 FROM bills
+         WHERE subscription_id = $1 AND billing_type = 'metered'
+           AND billing_month > $2
+         LIMIT 1`,
+        [bill.subscription_id, bill.billing_month]
+      );
+      if (laterBill.rowCount > 0) {
+        throw ApiError.badRequest(
+          'Delete later meter bills first before undoing this reading.'
+        );
+      }
+
+      const previousDate = await client.query(
+        `SELECT created_at::date AS last_updated_date
+         FROM bills
+         WHERE subscription_id = $1 AND billing_type = 'metered'
+           AND billing_month < $2
+         ORDER BY billing_month DESC
+         LIMIT 1`,
+        [bill.subscription_id, bill.billing_month]
+      );
+      await client.query(
+        `UPDATE subscriptions
+         SET last_meter_reading = $1,
+             previous_balance = $2,
+             last_updated_date = $3,
+             meter_number = CASE
+               WHEN $4 IS NOT NULL OR $5 = 'replacement' THEN $4
+               ELSE meter_number
+             END
+         WHERE id = $6`,
+        [
+          bill.previous_reading,
+          bill.arrears_applied,
+          previousDate.rows[0]?.last_updated_date || null,
+          bill.meter_number_previous,
+          bill.reading_type,
+          bill.subscription_id,
+        ]
+      );
+    }
+
+    await client.query(`DELETE FROM bills WHERE id = $1`, [id]);
+    await client.query('COMMIT');
+    res.status(200).json({
+      message: 'Bill deleted successfully.',
+      deleted: { id: bill.id },
+    });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
   }
-
-  res.status(200).json({
-    message: 'Bill deleted successfully.',
-    deleted: result.rows[0],
-  });
 });

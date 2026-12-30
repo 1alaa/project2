@@ -37,7 +37,8 @@ export const listSubscribers = asyncHandler(async (req, res) => {
     FROM users u
     LEFT JOIN LATERAL (
       SELECT id, ampere_plan, monthly_fee, billing_type, phase_type, meter_number,
-             meter_max_value, last_meter_reading, kwh_rate_override, is_mountain_zone,
+             meter_max_value, last_meter_reading, previous_balance, last_updated_date,
+             kwh_rate_override, is_mountain_zone, note,
              start_date, status
       FROM subscriptions
       WHERE subscriber_id = u.id
@@ -64,21 +65,24 @@ export const listSubscribers = asyncHandler(async (req, res) => {
         s.meter_number,
         s.meter_max_value,
         s.last_meter_reading,
+        s.previous_balance,
+        s.last_updated_date,
         s.kwh_rate_override,
         s.is_mountain_zone,
+        s.note,
         s.start_date,
         s.status AS subscription_status,
         COALESCE((
-          SELECT SUM(b.amount_due)
+          SELECT SUM(b.amount_due - b.paid_amount)
           FROM bills b
           JOIN subscriptions sb ON sb.id = b.subscription_id
-          WHERE sb.subscriber_id = u.id AND b.payment_status = 'unpaid'
+          WHERE sb.subscriber_id = u.id AND b.payment_status IN ('unpaid', 'partial')
         ), 0) AS unpaid_balance,
         COALESCE((
           SELECT COUNT(*)::int
           FROM bills b
           JOIN subscriptions sb ON sb.id = b.subscription_id
-          WHERE sb.subscriber_id = u.id AND b.payment_status = 'unpaid'
+          WHERE sb.subscriber_id = u.id AND b.payment_status IN ('unpaid', 'partial')
         ), 0) AS unpaid_bills_count
       ${baseFrom}
       ${whereClause}
@@ -116,8 +120,9 @@ export const getSubscriberById = asyncHandler(async (req, res) => {
   const [subscriptionsResult, billsResult] = await Promise.all([
     query(
       `SELECT id, subscriber_id, ampere_plan, monthly_fee, billing_type, phase_type,
-              meter_number, meter_max_value, last_meter_reading, kwh_rate_override,
-              is_mountain_zone, start_date, status, created_at
+              meter_number, meter_max_value, last_meter_reading, previous_balance,
+              last_updated_date, kwh_rate_override,
+              is_mountain_zone, note, start_date, status, created_at
        FROM subscriptions
        WHERE subscriber_id = $1
        ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, id DESC`,
@@ -133,7 +138,12 @@ export const getSubscriberById = asyncHandler(async (req, res) => {
         b.current_reading,
         b.kwh_consumed,
         b.kwh_rate_applied,
+        b.consumption_cost_applied,
         b.base_fee_applied,
+        b.arrears_applied,
+        b.paid_amount,
+        GREATEST(b.amount_due - b.paid_amount, 0) AS remaining_amount,
+        b.meter_number_applied,
         b.reading_type,
         b.is_anomaly,
         b.notes,
@@ -142,7 +152,7 @@ export const getSubscriberById = asyncHandler(async (req, res) => {
         b.paid_at,
         b.created_at,
         s.ampere_plan,
-        s.meter_number
+        COALESCE(b.meter_number_applied, s.meter_number) AS meter_number
        FROM bills b
        JOIN subscriptions s ON s.id = b.subscription_id
        WHERE s.subscriber_id = $1
@@ -179,26 +189,29 @@ export const createSubscriber = asyncHandler(async (req, res) => {
       const subResult = await client.query(
         `INSERT INTO subscriptions (
            subscriber_id, ampere_plan, monthly_fee, billing_type, phase_type,
-           meter_number, meter_max_value, last_meter_reading, kwh_rate_override,
-           is_mountain_zone, start_date, status
+           meter_number, meter_max_value, last_meter_reading, previous_balance, kwh_rate_override,
+           is_mountain_zone, start_date, status, note
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11::date, CURRENT_DATE), $12)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, COALESCE($12::date, CURRENT_DATE), $13, $14)
          RETURNING id, subscriber_id, ampere_plan, monthly_fee, billing_type, phase_type,
-                   meter_number, meter_max_value, last_meter_reading, kwh_rate_override,
+                   meter_number, meter_max_value, last_meter_reading, previous_balance,
+                   last_updated_date, kwh_rate_override, note,
                    is_mountain_zone, start_date, status, created_at`,
         [
           subscriber.id,
-          subscription.ampere_plan,
+          subscription.ampere_plan ?? null,
           subscription.monthly_fee,
           subscription.billing_type || 'fixed',
           subscription.phase_type || 'single',
           subscription.meter_number || null,
           subscription.meter_max_value ?? 99999,
           subscription.last_meter_reading ?? 0,
+          subscription.previous_balance ?? 0,
           subscription.kwh_rate_override ?? null,
           Boolean(subscription.is_mountain_zone),
           subscription.start_date || null,
           subscription.status || 'active',
+          subscription.note ?? null,
         ]
       );
       createdSubscription = subResult.rows[0];

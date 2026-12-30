@@ -22,6 +22,7 @@ import {
 } from 'recharts';
 import { adminApi, billsApi } from '../../api/index.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import { useLanguage } from '../../context/LanguageContext.jsx';
 import { PageHeader } from '../../components/layout/AppShell.jsx';
 import { StatCard } from '../../components/ui/StatCard.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
@@ -32,6 +33,7 @@ import { formatBillingMonth, formatCurrency, getCurrentBillingMonth } from '../.
 
 export function AdminDashboardPage() {
   const toast = useToast();
+  const { t } = useLanguage();
   const [selectedMonth, setSelectedMonth] = useState(getCurrentBillingMonth());
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -45,7 +47,7 @@ export function AdminDashboardPage() {
       const res = await adminApi.summary(selectedMonth);
       setData(res);
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setLoading(false);
     }
@@ -61,12 +63,12 @@ export function AdminDashboardPage() {
     try {
       const res = await billsApi.generateMonthly(genMonth);
       toast.success(
-        `Generated ${res.created_count} bill(s) for ${genMonth} (${res.skipped_count} already existed).`
+        `${t('Generated')} ${res.created_count} ${t('bill(s) for')} ${genMonth} (${res.skipped_count} ${t('already existed')}).`
       );
       setGenOpen(false);
       await loadSummary();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setGenerating(false);
     }
@@ -75,15 +77,15 @@ export function AdminDashboardPage() {
   const metrics = data?.metrics || {};
   const chartData = (data?.monthly_trend || []).map((row) => ({
     month: formatBillingMonth(row.billing_month),
-    Collected: Number(row.collected || 0),
-    Unpaid: Number(row.unpaid || 0),
+    [t('Collected')]: Number(row.collected || 0),
+    [t('Unpaid')]: Number(row.unpaid || 0),
   }));
 
   return (
     <div>
       <PageHeader
-        title="Operations Overview"
-        description="Monitor revenue, unpaid balances, active subscriptions, and generator load."
+        title={t('Operations Overview')}
+        description={t('Monitor revenue, unpaid balances, active subscriptions, and generator load.')}
         actions={
           <>
             <Input
@@ -91,16 +93,16 @@ export function AdminDashboardPage() {
               value={selectedMonth}
               onChange={(e) => setSelectedMonth(e.target.value)}
               className="w-40 font-mono text-xs"
-              aria-label="Filter dashboard month"
+              aria-label={t('Billing Month')}
             />
             <Button variant="secondary" onClick={() => { setGenMonth(selectedMonth); setGenOpen(true); }}>
               <ReceiptText className="h-4 w-4" />
-              Generate Monthly Bills
+              {t('Generate Monthly Bills')}
             </Button>
             <Link to="/admin/subscribers">
               <Button>
                 <Plus className="h-4 w-4" />
-                Add Subscriber
+                {t('Add Subscriber')}
               </Button>
             </Link>
           </>
@@ -110,37 +112,49 @@ export function AdminDashboardPage() {
       {loading && !data ? (
         <div className="flex items-center justify-center py-20 text-slate-500">
           <Loader2 className="h-5 w-5 animate-spin mr-2" />
-          Loading dashboard summary...
+          {t('Loading dashboard summary...')}
         </div>
       ) : (
         <div className="space-y-6">
           {/* KPI Row */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <StatCard
-              label="Total Revenue"
+              label={t('Total Revenue')}
               value={formatCurrency(metrics.total_revenue)}
-              sublabel={`${formatCurrency(metrics.month_revenue)} collected in ${formatBillingMonth(selectedMonth)}`}
+              sublabel={`${formatCurrency(metrics.month_revenue)} ${t('collected in')} ${formatBillingMonth(selectedMonth)}`}
               icon={DollarSign}
               tone="success"
             />
             <StatCard
-              label="Unpaid Balance"
+              label={t('Unpaid Balance')}
               value={formatCurrency(metrics.total_unpaid_amount)}
-              sublabel={`${metrics.unpaid_bills_count ?? 0} unpaid bill(s) overall`}
+              sublabel={`${metrics.unpaid_bills_count ?? 0} ${t('unpaid bill(s) overall')}`}
               icon={AlertTriangle}
               tone={metrics.unpaid_bills_count > 0 ? 'warning' : 'default'}
             />
             <StatCard
-              label="Active Subscribers"
+              label={t('Active Subscribers')}
               value={metrics.active_subscribers ?? 0}
-              sublabel={`${metrics.total_subscribers ?? 0} total · ${metrics.suspended_subscriptions ?? 0} suspended`}
+              sublabel={`${metrics.total_subscribers ?? 0} ${t('total')} · ${metrics.suspended_subscriptions ?? 0} ${t('Suspended')}`}
               icon={Users}
             />
             <StatCard
-              label="Active Load"
+              label={t('Active Load')}
               value={`${metrics.total_active_amperes ?? 0} A`}
-              sublabel="Total subscribed generator capacity"
+              sublabel={t('Total subscribed generator capacity')}
               icon={Zap}
+            />
+            <StatCard
+              label={t('Total kWh consumed')}
+              value={`${Number(metrics.month_kwh_consumed || 0).toLocaleString()} kWh`}
+              sublabel={formatBillingMonth(selectedMonth)}
+              icon={Zap}
+            />
+            <StatCard
+              label={t('Expected this month')}
+              value={formatCurrency(metrics.month_expected_revenue)}
+              sublabel={`${t('Collected')}: ${formatCurrency(metrics.month_collected)} · ${t('Pending')}: ${formatCurrency(metrics.month_pending_amount)}`}
+              icon={DollarSign}
             />
           </div>
 
@@ -149,13 +163,13 @@ export function AdminDashboardPage() {
             <section className="lg:col-span-3 rounded-lg border border-line bg-surface p-5 shadow-xs">
               <div className="mb-4 flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-900">Revenue vs. Unpaid Trend</h2>
-                  <p className="text-xs text-slate-500">Last 6 billing months</p>
+                  <h2 className="text-sm font-semibold text-slate-900">{t('Revenue vs. Unpaid Trend')}</h2>
+                  <p className="text-xs text-slate-500">{t('Last 6 billing months')}</p>
                 </div>
               </div>
               {chartData.length === 0 ? (
                 <div className="flex h-64 items-center justify-center text-xs text-slate-400">
-                  No billing history yet. Generate monthly bills to populate this chart.
+                  {t('No billing history yet. Generate monthly bills to populate this chart.')}
                 </div>
               ) : (
                 <div className="h-64 w-full">
@@ -172,7 +186,7 @@ export function AdminDashboardPage() {
                         tick={{ fontSize: 11, fill: '#64748B' }}
                         axisLine={false}
                         tickLine={false}
-                        tickFormatter={(v) => `$${v}`}
+                        tickFormatter={(v) => formatCurrency(v)}
                       />
                       <Tooltip
                         cursor={{ fill: '#F8FAFC' }}
@@ -184,8 +198,8 @@ export function AdminDashboardPage() {
                         formatter={(value) => formatCurrency(value)}
                       />
                       <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '8px' }} />
-                      <Bar dataKey="Collected" fill="#0F172A" radius={[3, 3, 0, 0]} maxBarSize={36} />
-                      <Bar dataKey="Unpaid" fill="#D97706" radius={[3, 3, 0, 0]} maxBarSize={36} />
+                      <Bar dataKey={t('Collected')} fill="#0F172A" radius={[3, 3, 0, 0]} maxBarSize={36} />
+                      <Bar dataKey={t('Unpaid')} fill="#D97706" radius={[3, 3, 0, 0]} maxBarSize={36} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -194,18 +208,18 @@ export function AdminDashboardPage() {
 
             <section className="lg:col-span-2 rounded-lg border border-line bg-surface shadow-xs flex flex-col">
               <div className="flex items-center justify-between border-b border-line px-4 py-3.5">
-                <h2 className="text-sm font-semibold text-slate-900">Recent Bills</h2>
+                <h2 className="text-sm font-semibold text-slate-900">{t('Recent Bills')}</h2>
                 <Link
                   to="/admin/bills"
                   className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-slate-900"
                 >
-                  View all <ArrowRight className="h-3.5 w-3.5" />
+                  {t('View all')} <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
               </div>
               <div className="divide-y divide-line flex-1">
                 {(data?.recent_bills || []).length === 0 ? (
                   <p className="px-4 py-8 text-center text-xs text-slate-400">
-                    No bills issued yet.
+                    {t('No bills issued yet.')}
                   </p>
                 ) : (
                   data.recent_bills.slice(0, 6).map((bill) => (
@@ -218,7 +232,7 @@ export function AdminDashboardPage() {
                           {bill.subscriber_name}
                         </div>
                         <div className="font-mono text-[11px] text-slate-500">
-                          {bill.billing_month} · {bill.ampere_plan}
+                          {bill.billing_month} · {bill.ampere_plan || '—'}
                         </div>
                       </div>
                       <div className="text-right shrink-0">
@@ -239,12 +253,12 @@ export function AdminDashboardPage() {
       <Modal
         open={genOpen}
         onClose={() => setGenOpen(false)}
-        title="Generate Monthly Bills"
-        description="Creates an unpaid bill for every active subscription that does not yet have a bill for the selected month."
+        title={t('Generate Monthly Bills')}
+        description={t('Creates an unpaid bill for every active subscription that does not yet have a bill for the selected month.')}
         size="sm"
       >
         <form onSubmit={handleGenerateBills} className="space-y-4">
-          <Field label="Billing Month" required>
+          <Field label={t('Billing Month')} required>
             <Input
               type="month"
               value={genMonth}

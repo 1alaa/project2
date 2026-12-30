@@ -1,8 +1,14 @@
 -- Reference seed documentation for the Generator & Electricity Subscription Platform.
 -- Prefer running `npm run db:init` (db/initDb.js), which hashes real bcrypt passwords
--- from environment variables and inserts idempotent demo users, subscriptions, and bills.
+-- from environment variables and transactionally replaces tagged demo accounts with
+-- meter-based subscribers and monthly kWh bills. Non-demo users are preserved.
 
 -- Example inspection queries after running `npm run db:init`:
 -- SELECT id, full_name, phone_number, email, role, created_at FROM users ORDER BY id;
--- SELECT s.id, u.full_name, s.ampere_plan, s.monthly_fee, s.status FROM subscriptions s JOIN users u ON u.id = s.subscriber_id;
--- SELECT b.id, u.full_name, b.billing_month, b.amount_due, b.payment_status, b.paid_at FROM bills b JOIN subscriptions s ON s.id = b.subscription_id JOIN users u ON u.id = s.subscriber_id ORDER BY b.billing_month DESC, b.id;
+-- SELECT s.id, u.full_name, s.meter_number, s.ampere_plan, s.last_meter_reading, s.previous_balance
+-- FROM subscriptions s JOIN users u ON u.id = s.subscriber_id WHERE s.billing_type = 'metered';
+-- SELECT b.id, u.full_name, b.billing_month, b.previous_reading, b.current_reading,
+--        b.kwh_consumed, b.amount_due, b.payment_status
+-- FROM bills b JOIN subscriptions s ON s.id = b.subscription_id
+-- JOIN users u ON u.id = s.subscriber_id
+-- ORDER BY b.billing_month DESC, b.id;

@@ -10,6 +10,7 @@ export const authApi = {
 export const adminApi = {
   summary: (month) => apiRequest('/admin/summary', { params: { month } }),
   notifications: (params) => apiRequest('/admin/notifications', { params }),
+  resetDemoData: () => apiRequest('/admin/reset-demo-data', { method: 'POST' }),
 };
 
 export const subscribersApi = {
@@ -36,8 +37,11 @@ export const billsApi = {
   meterSheet: (month) => apiRequest('/bills/meter-sheet', { params: { month } }),
   submitMeterReadings: (payload) =>
     apiRequest('/bills/meter-readings', { method: 'POST', body: payload }),
-  updateStatus: (id, payment_status) =>
-    apiRequest(`/bills/${id}/status`, { method: 'PATCH', body: { payment_status } }),
+  updateStatus: (id, payment_status, paid_amount) =>
+    apiRequest(`/bills/${id}/status`, {
+      method: 'PATCH',
+      body: { payment_status, ...(paid_amount === undefined ? {} : { paid_amount }) },
+    }),
   remove: (id) => apiRequest(`/bills/${id}`, { method: 'DELETE' }),
 };
 
@@ -45,6 +49,11 @@ export const tariffsApi = {
   list: (params) => apiRequest('/tariffs', { params }),
   upsert: (month, payload) => apiRequest(`/tariffs/${month}`, { method: 'PUT', body: payload }),
   remove: (id) => apiRequest(`/tariffs/${id}`, { method: 'DELETE' }),
+};
+
+export const pricingSettingsApi = {
+  get: () => apiRequest('/pricing-settings'),
+  update: (payload) => apiRequest('/pricing-settings', { method: 'PUT', body: payload }),
 };
 
 export const meApi = {

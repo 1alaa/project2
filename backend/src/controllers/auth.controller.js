@@ -83,7 +83,9 @@ export const login = asyncHandler(async (req, res) => {
 
 export const me = asyncHandler(async (req, res) => {
   const subResult = await query(
-    `SELECT id, subscriber_id, ampere_plan, monthly_fee, start_date, status, created_at
+    `SELECT id, subscriber_id, ampere_plan, monthly_fee, billing_type, phase_type,
+            meter_number, meter_max_value, last_meter_reading, previous_balance,
+            last_updated_date, note, start_date, status, created_at
      FROM subscriptions
      WHERE subscriber_id = $1
      ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, id DESC

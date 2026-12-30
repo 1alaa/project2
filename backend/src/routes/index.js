@@ -7,6 +7,7 @@ import subscriptionRoutes from './subscription.routes.js';
 import billRoutes from './bill.routes.js';
 import tariffRoutes from './tariff.routes.js';
 import meRoutes from './me.routes.js';
+import pricingSettingsRoutes from './pricingSettings.routes.js';
 
 const router = Router();
 
@@ -34,5 +35,6 @@ router.use('/subscriptions', subscriptionRoutes);
 router.use('/tariffs', tariffRoutes);
 router.use('/bills', billRoutes);
 router.use('/me', meRoutes);
+router.use('/pricing-settings', pricingSettingsRoutes);
 
 export default router;

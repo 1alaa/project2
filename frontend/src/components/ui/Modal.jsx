@@ -1,8 +1,10 @@
 import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { cn } from '../../utils/format.js';
+import { useLanguage } from '../../context/LanguageContext.jsx';
 
 export function Modal({ open, onClose, title, description, size = 'md', children }) {
+  const { t } = useLanguage();
   useEffect(() => {
     if (!open) return undefined;
     const handleKey = (e) => {
@@ -45,7 +47,7 @@ export function Modal({ open, onClose, title, description, size = 'md', children
               type="button"
               onClick={onClose}
               className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-              aria-label="Close dialog"
+              aria-label={t('Close dialog')}
             >
               <X className="h-4 w-4" />
             </button>

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { billsApi, subscriptionsApi } from '../../api/index.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import { useLanguage } from '../../context/LanguageContext.jsx';
 import {
   formatBillingMonth,
   formatCurrency,
@@ -27,6 +28,7 @@ import { ReceiptModal } from '../../components/billing/ReceiptModal.jsx';
 
 export function BillsPage() {
   const toast = useToast();
+  const { t } = useLanguage();
   const [rows, setRows] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, total_pages: 1, total: 0 });
   const [filters, setFilters] = useState({ search: '', month: '', payment_status: '', page: 1 });
@@ -46,6 +48,9 @@ export function BillsPage() {
   const [creatingSingle, setCreatingSingle] = useState(false);
 
   const [receiptBill, setReceiptBill] = useState(null);
+  const [paymentTarget, setPaymentTarget] = useState(null);
+  const [paymentAmount, setPaymentAmount] = useState('');
+  const [recordingPayment, setRecordingPayment] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -62,7 +67,7 @@ export function BillsPage() {
       setRows(res.data);
       setPagination(res.pagination);
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setLoading(false);
     }
@@ -84,7 +89,7 @@ export function BillsPage() {
       setGenOpen(false);
       await loadBills();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setGenerating(false);
     }
@@ -97,7 +102,7 @@ export function BillsPage() {
       const res = await subscriptionsApi.list({ status: 'active', limit: 100 });
       setActiveSubs(res.data);
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     }
   };
 
@@ -113,11 +118,11 @@ export function BillsPage() {
         payload.amount_due = Number(singleForm.amount_due);
       }
       await billsApi.create(payload);
-      toast.success('Bill issued and notification triggered.');
+      toast.success(t('Bill issued and notification triggered.'));
       setSingleOpen(false);
       await loadBills();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setCreatingSingle(false);
     }
@@ -132,7 +137,25 @@ export function BillsPage() {
       );
       await loadBills();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
+    }
+  };
+
+  const handleRecordPayment = async (event) => {
+    event.preventDefault();
+    if (!paymentTarget) return;
+    setRecordingPayment(true);
+    try {
+      const cumulativePaid = Number(paymentTarget.paid_amount || 0) + Number(paymentAmount);
+      const nextStatus = cumulativePaid >= Number(paymentTarget.amount_due) ? 'paid' : 'partial';
+      await billsApi.updateStatus(paymentTarget.id, nextStatus, cumulativePaid);
+      toast.success(t('Payment recorded.'));
+      setPaymentTarget(null);
+      await loadBills();
+    } catch (err) {
+      toast.error(t(err.message));
+    } finally {
+      setRecordingPayment(false);
     }
   };
 
@@ -141,11 +164,11 @@ export function BillsPage() {
     setDeleting(true);
     try {
       await billsApi.remove(deleteTarget.id);
-      toast.success('Bill deleted.');
+      toast.success(t('Bill deleted.'));
       setDeleteTarget(null);
       await loadBills();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setDeleting(false);
     }
@@ -154,17 +177,17 @@ export function BillsPage() {
   return (
     <div>
       <PageHeader
-        title="Monthly Bills"
-        description="Generate bills for active subscriptions, record payments, and print receipts."
+        title={t('Monthly Bills')}
+        description={t('Generate bills for active subscriptions, record payments, and print receipts.')}
         actions={
           <>
             <Button variant="secondary" onClick={openSingleBill}>
               <Plus className="h-4 w-4" />
-              Single Bill
+              {t('Single Bill')}
             </Button>
             <Button onClick={() => setGenOpen(true)}>
               <ReceiptText className="h-4 w-4" />
-              Generate Monthly Bills
+              {t('Generate Monthly Bills')}
             </Button>
           </>
         }
@@ -175,7 +198,7 @@ export function BillsPage() {
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input
-              placeholder="Search subscriber or phone..."
+              placeholder={t('Search subscriber or phone...')}
               value={filters.search}
               onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value, page: 1 }))}
               className="pl-9"
@@ -187,16 +210,17 @@ export function BillsPage() {
               value={filters.month}
               onChange={(e) => setFilters((f) => ({ ...f, month: e.target.value, page: 1 }))}
               className="w-40 font-mono text-xs"
-              aria-label="Filter by month"
+              aria-label={t('Billing Month')}
             />
             <Select
               value={filters.payment_status}
               onChange={(e) => setFilters((f) => ({ ...f, payment_status: e.target.value, page: 1 }))}
               className="w-32"
             >
-              <option value="">All Status</option>
-              <option value="unpaid">Unpaid</option>
-              <option value="paid">Paid</option>
+              <option value="">{t('All Status')}</option>
+              <option value="unpaid">{t('Unpaid')}</option>
+              <option value="paid">{t('Paid')}</option>
+              <option value="partial">{t('Partial')}</option>
             </Select>
             {(filters.month || filters.payment_status || filters.search) && (
               <Button
@@ -204,7 +228,7 @@ export function BillsPage() {
                 size="sm"
                 onClick={() => setFilters({ search: '', month: '', payment_status: '', page: 1 })}
               >
-                Reset
+                {t('Reset')}
               </Button>
             )}
           </div>
@@ -214,16 +238,16 @@ export function BillsPage() {
           {loading && rows.length === 0 ? (
             <div className="flex items-center justify-center py-16 text-sm text-slate-500">
               <Loader2 className="h-4 w-4 animate-spin mr-2" />
-              Loading bills...
+              {t('Loading bills...')}
             </div>
           ) : rows.length === 0 ? (
             <EmptyState
               icon={ReceiptText}
-              title="No bills match your filters"
-              description="Generate bills for the current billing month to get started."
+              title={t('No bills match your filters')}
+              description={t('Generate bills for the current billing month to get started.')}
               action={
                 <Button size="sm" onClick={() => setGenOpen(true)}>
-                  Generate Monthly Bills
+                  {t('Generate Monthly Bills')}
                 </Button>
               }
             />
@@ -231,13 +255,13 @@ export function BillsPage() {
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-line">
                 <tr>
-                  <th className="px-4 py-3">Subscriber</th>
-                  <th className="px-4 py-3">Month</th>
-                  <th className="px-4 py-3">Plan</th>
-                  <th className="px-4 py-3 text-right">Amount</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Paid At</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="px-4 py-3">{t('Subscriber')}</th>
+                  <th className="px-4 py-3">{t('Month')}</th>
+                  <th className="px-4 py-3">{t('Plan')}</th>
+                  <th className="px-4 py-3 text-right">{t('Amount')}</th>
+                  <th className="px-4 py-3">{t('Status')}</th>
+                  <th className="px-4 py-3">{t('Paid At')}</th>
+                  <th className="px-4 py-3 text-right">{t('Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -258,7 +282,7 @@ export function BillsPage() {
                       </div>
                     </td>
                     <td className="px-4 py-3 font-mono text-xs font-semibold text-slate-700">
-                      {bill.ampere_plan}
+                      {bill.ampere_plan || '—'}
                     </td>
                     <td className="px-4 py-3 text-right font-mono text-xs font-semibold text-slate-900 tabular">
                       {formatCurrency(bill.amount_due)}
@@ -279,20 +303,32 @@ export function BillsPage() {
                           {bill.payment_status === 'paid' ? (
                             <>
                               <XCircle className="h-3.5 w-3.5" />
-                              Unpaid
+                              {t('Unpaid')}
                             </>
                           ) : (
                             <>
                               <Check className="h-3.5 w-3.5" />
-                              Mark Paid
+                              {t('Mark Paid')}
                             </>
                           )}
                         </Button>
+                        {bill.payment_status !== 'paid' && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                              setPaymentTarget(bill);
+                              setPaymentAmount(String(Math.max(0, Number(bill.amount_due) - Number(bill.paid_amount || 0))));
+                            }}
+                          >
+                            {t('Record Payment')}
+                          </Button>
+                        )}
                         <button
                           type="button"
                           onClick={() => setReceiptBill(bill)}
                           className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                          title="Print Receipt"
+                          title={t('Print Receipt')}
                         >
                           <Printer className="h-4 w-4" />
                         </button>
@@ -300,7 +336,7 @@ export function BillsPage() {
                           type="button"
                           onClick={() => setDeleteTarget(bill)}
                           className="rounded-md p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-700"
-                          title="Delete Bill"
+                          title={t('Delete Bill')}
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -325,12 +361,12 @@ export function BillsPage() {
       <Modal
         open={genOpen}
         onClose={() => setGenOpen(false)}
-        title="Bulk Generate Monthly Bills"
-        description="Issues unpaid bills for all active subscriptions that have not been billed yet for this month."
+        title={t('Bulk Generate Monthly Bills')}
+        description={t('Issues unpaid bills for all active subscriptions that have not been billed yet for this month.')}
         size="sm"
       >
         <form onSubmit={handleBulkGenerate} className="space-y-4">
-          <Field label="Billing Month" required>
+          <Field label={t('Billing Month')} required>
             <Input
               type="month"
               value={genMonth}
@@ -339,14 +375,14 @@ export function BillsPage() {
             />
           </Field>
           <p className="rounded-md border border-line bg-slate-50 p-3 text-xs text-slate-600">
-            Already-billed subscriptions for <strong>{genMonth}</strong> are safely skipped.
+            {t('Already-billed subscriptions for')} <strong>{genMonth}</strong> {t('are safely skipped.')}
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setGenOpen(false)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" loading={generating}>
-              Generate Bills
+              {t('Generate Bills')}
             </Button>
           </div>
         </form>
@@ -356,12 +392,12 @@ export function BillsPage() {
       <Modal
         open={singleOpen}
         onClose={() => setSingleOpen(false)}
-        title="Issue Single Bill"
-        description="Create a bill for one active subscription (defaults to its monthly fee)."
+        title={t('Issue Single Bill')}
+        description={t('Create a bill for one active subscription (defaults to its monthly fee).')}
         size="sm"
       >
         <form onSubmit={handleCreateSingle} className="space-y-4">
-          <Field label="Active Subscription" required>
+          <Field label={t('Active Subscription')} required>
             <Select
               value={singleForm.subscription_id}
               onChange={(e) => {
@@ -374,15 +410,15 @@ export function BillsPage() {
               }}
               required
             >
-              <option value="">Select subscription...</option>
+              <option value="">{t('Select subscription...')}</option>
               {activeSubs.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.subscriber_name} — {s.ampere_plan} ({formatCurrency(s.monthly_fee)})
+                  {s.subscriber_name} — {s.ampere_plan || '—'} ({formatCurrency(s.monthly_fee)})
                 </option>
               ))}
             </Select>
           </Field>
-          <Field label="Billing Month" required>
+          <Field label={t('Billing Month')} required>
             <Input
               type="month"
               value={singleForm.billing_month}
@@ -390,7 +426,7 @@ export function BillsPage() {
               required
             />
           </Field>
-          <Field label="Amount Due ($)" hint="Optional override of subscription monthly fee.">
+          <Field label={t('Amount Due ($)')} hint={t('Optional override of subscription monthly fee.')}>
             <Input
               type="number"
               step="0.01"
@@ -401,21 +437,56 @@ export function BillsPage() {
           </Field>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setSingleOpen(false)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" loading={creatingSingle}>
-              Issue Bill
+              {t('Issue Bill')}
             </Button>
           </div>
         </form>
       </Modal>
 
-      <ReceiptModal bill={receiptBill} onClose={() => setReceiptBill(null)} />
+      <Modal
+        open={Boolean(paymentTarget)}
+        onClose={() => setPaymentTarget(null)}
+        title={t('Record Payment')}
+        size="sm"
+      >
+        <form onSubmit={handleRecordPayment} className="space-y-4">
+          <p className="text-sm text-slate-600">
+            {paymentTarget?.subscriber_name} · {formatCurrency(paymentTarget?.amount_due)}
+          </p>
+          <Field label={t('Payment amount')} required>
+            <Input
+              type="number"
+              min="0.01"
+              step="0.01"
+              max={paymentTarget?.amount_due}
+              value={paymentAmount}
+              onChange={(event) => setPaymentAmount(event.target.value)}
+              required
+            />
+          </Field>
+          <p className="text-xs text-slate-500">{t('A full payment marks the bill paid; a lower amount is recorded as partial.')}</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setPaymentTarget(null)}>{t('Cancel')}</Button>
+            <Button type="submit" loading={recordingPayment}>{t('Save Payment')}</Button>
+          </div>
+        </form>
+      </Modal>
+
+      <ReceiptModal
+        bill={receiptBill}
+        onClose={() => setReceiptBill(null)}
+        canShareWhatsApp
+      />
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete Bill"
-        message={`Delete the ${deleteTarget?.billing_month} bill (${formatCurrency(deleteTarget?.amount_due)}) for ${deleteTarget?.subscriber_name}?`}
+        message={deleteTarget?.billing_type === 'metered'
+          ? `${t('Delete the')} ${deleteTarget?.billing_month} ${t('meter reading bill')}? ${t('The latest reading will be rolled back so it can be corrected and reissued.')}`
+          : `${t('Delete the')} ${deleteTarget?.billing_month} ${t('bill for')} ${deleteTarget?.subscriber_name}?`}
         confirmLabel="Delete Bill"
         loading={deleting}
         onConfirm={handleDelete}

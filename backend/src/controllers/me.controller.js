@@ -6,8 +6,9 @@ export const getMySubscription = asyncHandler(async (req, res) => {
   const [subResult, summaryResult] = await Promise.all([
     query(
       `SELECT id, subscriber_id, ampere_plan, monthly_fee, billing_type, phase_type,
-              meter_number, meter_max_value, last_meter_reading, kwh_rate_override,
-              is_mountain_zone, start_date, status, created_at
+              meter_number, meter_max_value, last_meter_reading, previous_balance,
+              last_updated_date, kwh_rate_override,
+              is_mountain_zone, note, start_date, status, created_at
        FROM subscriptions
        WHERE subscriber_id = $1
        ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, id DESC
@@ -16,9 +17,9 @@ export const getMySubscription = asyncHandler(async (req, res) => {
     ),
     query(
       `SELECT
-        COALESCE(SUM(CASE WHEN b.payment_status = 'unpaid' THEN b.amount_due ELSE 0 END), 0) AS balance_due,
-        COALESCE(SUM(CASE WHEN b.payment_status = 'paid' THEN b.amount_due ELSE 0 END), 0) AS total_paid,
-        COUNT(*) FILTER (WHERE b.payment_status = 'unpaid')::int AS unpaid_bills_count,
+        COALESCE(SUM(b.amount_due - b.paid_amount), 0) AS balance_due,
+        COALESCE(SUM(b.paid_amount), 0) AS total_paid,
+        COUNT(*) FILTER (WHERE b.payment_status IN ('unpaid', 'partial'))::int AS unpaid_bills_count,
         COUNT(*)::int AS total_bills_count
        FROM bills b
        JOIN subscriptions s ON s.id = b.subscription_id
@@ -69,7 +70,12 @@ export const getMyBills = asyncHandler(async (req, res) => {
         b.current_reading,
         b.kwh_consumed,
         b.kwh_rate_applied,
+        b.consumption_cost_applied,
         b.base_fee_applied,
+        b.arrears_applied,
+        b.paid_amount,
+        GREATEST(b.amount_due - b.paid_amount, 0) AS remaining_amount,
+        b.meter_number_applied,
         b.reading_type,
         b.is_anomaly,
         b.notes,
@@ -78,7 +84,7 @@ export const getMyBills = asyncHandler(async (req, res) => {
         b.paid_at,
         b.created_at,
         s.ampere_plan,
-        s.meter_number,
+        COALESCE(b.meter_number_applied, s.meter_number) AS meter_number,
         s.monthly_fee
        FROM bills b
        JOIN subscriptions s ON s.id = b.subscription_id
@@ -113,7 +119,12 @@ export const getMyBillById = asyncHandler(async (req, res) => {
       b.current_reading,
       b.kwh_consumed,
       b.kwh_rate_applied,
+      b.consumption_cost_applied,
       b.base_fee_applied,
+      b.arrears_applied,
+      b.paid_amount,
+      GREATEST(b.amount_due - b.paid_amount, 0) AS remaining_amount,
+      b.meter_number_applied,
       b.reading_type,
       b.is_anomaly,
       b.notes,
@@ -122,7 +133,7 @@ export const getMyBillById = asyncHandler(async (req, res) => {
       b.paid_at,
       b.created_at,
       s.ampere_plan,
-      s.meter_number,
+      COALESCE(b.meter_number_applied, s.meter_number) AS meter_number,
       s.phase_type,
       s.monthly_fee,
       s.start_date,

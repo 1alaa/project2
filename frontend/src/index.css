@@ -10,10 +10,48 @@
   }
 
   body {
-    font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-family: 'Inter', Tahoma, Arial, ui-sans-serif, system-ui, -apple-system, sans-serif;
     background-color: #f6f7f8;
     color: #0f172a;
   }
+}
+
+[dir='rtl'] .text-left {
+  text-align: right;
+}
+
+[dir='rtl'] .text-right {
+  text-align: left;
+}
+
+[dir='rtl'] .border-r {
+  border-right: 0;
+  border-left: 1px solid #e2e8f0;
+}
+
+[dir='rtl'] .border-l {
+  border-left: 0;
+  border-right: 1px solid #e2e8f0;
+}
+
+[dir='rtl'] .left-3 {
+  left: auto;
+  right: 0.75rem;
+}
+
+[dir='rtl'] .pl-9 {
+  padding-left: 0.75rem;
+  padding-right: 2.25rem;
+}
+
+[dir='rtl'] .fixed.right-4 {
+  right: auto;
+  left: 1rem;
+}
+
+[dir='rtl'] .fixed.bottom-5.right-5 {
+  right: auto;
+  left: 1.25rem;
 }
 
 .tabular {

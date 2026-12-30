@@ -4,7 +4,7 @@ import { billingMonthSchema, idParamSchema, paginationQuerySchema } from './comm
 export const listBillsSchema = {
   query: paginationQuerySchema.extend({
     month: billingMonthSchema.optional(),
-    payment_status: z.enum(['paid', 'unpaid']).optional(),
+    payment_status: z.enum(['paid', 'unpaid', 'partial']).optional(),
     billing_type: z.enum(['fixed', 'metered']).optional(),
     subscriber_id: z.coerce.number().int().positive().optional(),
     search: z.string().trim().max(120).optional(),
@@ -62,7 +62,8 @@ export const submitMeterReadingsSchema = {
 export const updateBillStatusSchema = {
   params: idParamSchema,
   body: z.object({
-    payment_status: z.enum(['paid', 'unpaid']),
+    payment_status: z.enum(['paid', 'unpaid', 'partial']),
+    paid_amount: z.coerce.number().min(0).optional(),
   }),
 };
 
@@ -72,7 +73,7 @@ export const billIdSchema = {
 
 export const listMyBillsSchema = {
   query: paginationQuerySchema.extend({
-    payment_status: z.enum(['paid', 'unpaid']).optional(),
+    payment_status: z.enum(['paid', 'unpaid', 'partial']).optional(),
     year: z.string().regex(/^\d{4}$/, 'Year must be a 4-digit value.').optional(),
   }),
 };

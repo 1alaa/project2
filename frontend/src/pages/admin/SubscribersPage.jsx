@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom';
 import { Plus, Search, Pencil, Trash2, Eye, Users, Loader2 } from 'lucide-react';
 import { subscribersApi } from '../../api/index.js';
 import { useToast } from '../../context/ToastContext.jsx';
+import { useLanguage } from '../../context/LanguageContext.jsx';
 import { AMPERE_PLANS } from '../../utils/constants.js';
-import { formatCurrency, getTodayISO } from '../../utils/format.js';
+import { formatCurrency, getConfiguredAmpereFee, getTodayISO } from '../../utils/format.js';
 import { PageHeader } from '../../components/layout/AppShell.jsx';
 import { Button } from '../../components/ui/Button.jsx';
 import { Badge } from '../../components/ui/Badge.jsx';
@@ -19,13 +20,14 @@ const emptyForm = () => ({
   password: '',
   assign_plan: true,
   ampere_plan: '10A',
-  monthly_fee: 65,
+  monthly_fee: getConfiguredAmpereFee('10A', 65),
   start_date: getTodayISO(),
   status: 'active',
 });
 
 export function SubscribersPage() {
   const toast = useToast();
+  const { t } = useLanguage();
   const [rows, setRows] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, total_pages: 1, total: 0 });
   const [filters, setFilters] = useState({ search: '', status: '', ampere_plan: '', page: 1 });
@@ -51,7 +53,7 @@ export function SubscribersPage() {
       setRows(res.data);
       setPagination(res.pagination);
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setLoading(false);
     }
@@ -89,7 +91,7 @@ export function SubscribersPage() {
     setForm((prev) => ({
       ...prev,
       ampere_plan: planLabel,
-      monthly_fee: preset ? preset.defaultFee : prev.monthly_fee,
+      monthly_fee: preset ? getConfiguredAmpereFee(planLabel, preset.defaultFee) : prev.monthly_fee,
     }));
   };
 
@@ -105,7 +107,7 @@ export function SubscribersPage() {
         };
         if (form.password) payload.password = form.password;
         await subscribersApi.update(editing.id, payload);
-        toast.success('Subscriber updated successfully.');
+        toast.success(t('Subscriber updated successfully.'));
       } else {
         const payload = {
           full_name: form.full_name.trim(),
@@ -122,12 +124,12 @@ export function SubscribersPage() {
           };
         }
         await subscribersApi.create(payload);
-        toast.success('Subscriber created successfully.');
+        toast.success(t('Subscriber created successfully.'));
       }
       setModalOpen(false);
       await loadSubscribers();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setSaving(false);
     }
@@ -138,11 +140,11 @@ export function SubscribersPage() {
     setDeleting(true);
     try {
       await subscribersApi.remove(deleteTarget.id);
-      toast.success(`Removed subscriber ${deleteTarget.full_name}.`);
+      toast.success(`${t('Removed subscriber')} ${deleteTarget.full_name}.`);
       setDeleteTarget(null);
       await loadSubscribers();
     } catch (err) {
-      toast.error(err.message);
+      toast.error(t(err.message));
     } finally {
       setDeleting(false);
     }
@@ -151,12 +153,12 @@ export function SubscribersPage() {
   return (
     <div>
       <PageHeader
-        title="Subscribers"
-        description="Manage customer accounts, contact details, and assigned generator plans."
+        title={t('Subscribers')}
+        description={t('Manage customer accounts, contact details, and assigned generator plans.')}
         actions={
           <Button onClick={openCreate}>
             <Plus className="h-4 w-4" />
-            Add Subscriber
+            {t('Add Subscriber')}
           </Button>
         }
       />
@@ -167,7 +169,7 @@ export function SubscribersPage() {
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <Input
-              placeholder="Search by name, phone, or email..."
+              placeholder={t('Search by name, phone, or email...')}
               value={filters.search}
               onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value, page: 1 }))}
               className="pl-9"
@@ -179,17 +181,17 @@ export function SubscribersPage() {
               onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value, page: 1 }))}
               className="w-36"
             >
-              <option value="">All Statuses</option>
-              <option value="active">Active</option>
-              <option value="suspended">Suspended</option>
-              <option value="none">No Plan</option>
+              <option value="">{t('All Statuses')}</option>
+              <option value="active">{t('Active')}</option>
+              <option value="suspended">{t('Suspended')}</option>
+              <option value="none">{t('No Plan')}</option>
             </Select>
             <Select
               value={filters.ampere_plan}
               onChange={(e) => setFilters((f) => ({ ...f, ampere_plan: e.target.value, page: 1 }))}
               className="w-32"
             >
-              <option value="">All Plans</option>
+              <option value="">{t('All Plans')}</option>
               {AMPERE_PLANS.map((p) => (
                 <option key={p.label} value={p.label}>
                   {p.label}
@@ -204,17 +206,17 @@ export function SubscribersPage() {
           {loading && rows.length === 0 ? (
             <div className="flex items-center justify-center py-16 text-sm text-slate-500">
               <Loader2 className="h-4 w-4 animate-spin mr-2" />
-              Loading subscribers...
+              {t('Loading subscribers...')}
             </div>
           ) : rows.length === 0 ? (
             <EmptyState
               icon={Users}
-              title="No subscribers found"
-              description="Try adjusting your filters or register a new subscriber."
+              title={t('No subscribers found')}
+              description={t('Try adjusting your filters or register a new subscriber.')}
               action={
                 <Button onClick={openCreate} size="sm">
                   <Plus className="h-3.5 w-3.5" />
-                  Add Subscriber
+                  {t('Add Subscriber')}
                 </Button>
               }
             />
@@ -222,12 +224,12 @@ export function SubscribersPage() {
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-500 border-b border-line">
                 <tr>
-                  <th className="px-4 py-3">Subscriber</th>
-                  <th className="px-4 py-3">Phone</th>
-                  <th className="px-4 py-3">Plan</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3 text-right">Unpaid Balance</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
+                  <th className="px-4 py-3">{t('Subscriber')}</th>
+                  <th className="px-4 py-3">{t('Phone')}</th>
+                  <th className="px-4 py-3">{t('Plan')}</th>
+                  <th className="px-4 py-3">{t('Status')}</th>
+                  <th className="px-4 py-3 text-right">{t('Unpaid Balance')}</th>
+                  <th className="px-4 py-3 text-right">{t('Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -283,7 +285,7 @@ export function SubscribersPage() {
                         <Link
                           to={`/admin/subscribers/${sub.id}`}
                           className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                          title="View Details"
+                          title={t('View Details')}
                         >
                           <Eye className="h-4 w-4" />
                         </Link>
@@ -291,7 +293,7 @@ export function SubscribersPage() {
                           type="button"
                           onClick={() => openEdit(sub)}
                           className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-                          title="Edit Subscriber"
+                          title={t('Edit Subscriber')}
                         >
                           <Pencil className="h-4 w-4" />
                         </button>
@@ -299,7 +301,7 @@ export function SubscribersPage() {
                           type="button"
                           onClick={() => setDeleteTarget(sub)}
                           className="rounded-md p-1.5 text-slate-500 hover:bg-red-50 hover:text-red-700"
-                          title="Delete Subscriber"
+                          title={t('Delete Subscriber')}
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -324,16 +326,16 @@ export function SubscribersPage() {
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? 'Edit Subscriber' : 'Add New Subscriber'}
+        title={t(editing ? 'Edit Subscriber' : 'Add New Subscriber')}
         description={
           editing
-            ? 'Update subscriber contact details or reset their password.'
-            : 'Create a customer account and optionally assign their initial ampere plan.'
+            ? t('Update subscriber contact details or reset their password.')
+            : t('Create a customer account and optionally assign their initial ampere plan.')
         }
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Full Name" required>
+            <Field label={t('Full Name')} required>
               <Input
                 value={form.full_name}
                 onChange={(e) => setForm((f) => ({ ...f, full_name: e.target.value }))}
@@ -341,7 +343,7 @@ export function SubscribersPage() {
                 required
               />
             </Field>
-            <Field label="Phone Number" required>
+            <Field label={t('Phone Number')} required>
               <Input
                 value={form.phone_number}
                 onChange={(e) => setForm((f) => ({ ...f, phone_number: e.target.value }))}
@@ -352,7 +354,7 @@ export function SubscribersPage() {
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <Field label="Email (Optional)">
+            <Field label={t('Email (Optional)')}>
               <Input
                 type="email"
                 value={form.email}
@@ -361,7 +363,7 @@ export function SubscribersPage() {
               />
             </Field>
             <Field
-              label={editing ? 'New Password (Optional)' : 'Password'}
+              label={t(editing ? 'New Password (Optional)' : 'Password')}
               required={!editing}
             >
               <Input
@@ -384,12 +386,12 @@ export function SubscribersPage() {
                   onChange={(e) => setForm((f) => ({ ...f, assign_plan: e.target.checked }))}
                   className="rounded border-slate-300 text-slate-900 focus:ring-slate-900"
                 />
-                Assign an ampere subscription immediately
+                {t('Assign an ampere subscription immediately')}
               </label>
 
               {form.assign_plan && (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 pt-1">
-                  <Field label="Ampere Plan" required>
+                  <Field label={t('Ampere Plan')} required>
                     <Select
                       value={form.ampere_plan}
                       onChange={(e) => handlePlanChange(e.target.value)}
@@ -401,7 +403,7 @@ export function SubscribersPage() {
                       ))}
                     </Select>
                   </Field>
-                  <Field label="Monthly Fee ($)" required>
+                  <Field label={t('Monthly Fee ($)')} required>
                     <Input
                       type="number"
                       step="0.01"
@@ -411,7 +413,7 @@ export function SubscribersPage() {
                       required
                     />
                   </Field>
-                  <Field label="Start Date" required>
+                  <Field label={t('Start Date')} required>
                     <Input
                       type="date"
                       value={form.start_date}
@@ -426,10 +428,10 @@ export function SubscribersPage() {
 
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setModalOpen(false)}>
-              Cancel
+              {t('Cancel')}
             </Button>
             <Button type="submit" loading={saving}>
-              {editing ? 'Save Changes' : 'Create Subscriber'}
+              {t(editing ? 'Save Changes' : 'Create Subscriber')}
             </Button>
           </div>
         </form>
@@ -437,9 +439,9 @@ export function SubscribersPage() {
 
       <ConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Delete Subscriber"
-        message={`This will permanently delete ${deleteTarget?.full_name} along with all of their subscriptions and billing records. This action cannot be undone.`}
-        confirmLabel="Delete Subscriber"
+        title={t('Delete Subscriber')}
+        message={t('This will permanently delete this subscriber along with all of their subscriptions and billing records. This action cannot be undone.')}
+        confirmLabel={t('Delete Subscriber')}
         loading={deleting}
         onConfirm={handleDelete}
         onClose={() => setDeleteTarget(null)}
