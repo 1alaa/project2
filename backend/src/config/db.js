@@ -8,7 +8,7 @@ pg.types.setTypeParser(1700, (value) => (value === null ? null : Number.parseFlo
 
 export const pool = new Pool({
   connectionString: env.databaseUrl,
-  ssl: env.pgSsl ? { rejectUnauthorized: false } : false,
+  ssl: (env.pgSsl || env.isProduction) ? { rejectUnauthorized: false } : false,
   max: 15,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 5000,

@@ -14,7 +14,7 @@ async function startServer() {
   }
 
   const server = app.listen(env.port, HOST, () => {
-    console.log(`[api] GridPay backend listening on http://${HOST}:${env.port} (${env.nodeEnv})`);
+    console.log(`[api] GridPay backend listening on port ${env.port} (${env.nodeEnv})`);
   });
 
   const shutdown = (signal) => {

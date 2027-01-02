@@ -95,7 +95,7 @@ cp .env.example .env
 
 npm install
 npm run db:init     # Applies schema.sql and replaces tagged demo accounts with meter-based examples
-npm run dev         # Starts Express server on http://localhost:5000
+npm run dev         # Starts Express server on http://localhost:5001
 ```
 
 > **Note:** On Windows PowerShell, use `Copy-Item .env.example .env` instead of `cp`.
@@ -107,7 +107,7 @@ npm run dev         # Starts Express server on http://localhost:5000
 ```bash
 cd frontend
 cp .env.example .env
-# Confirm VITE_API_BASE_URL=http://localhost:5000/api
+# Confirm VITE_API_URL=http://localhost:5001/api
 
 npm install
 npm run dev         # Starts Vite dev server on http://localhost:5173/project2/
@@ -187,14 +187,52 @@ Override seed credentials in `backend/.env` via `SEED_ADMIN_PASSWORD` and `SEED_
 2. **Build Command:** `npm install`
 3. **Start Command:** `npm start`
 4. **Health Check Path:** `/api/health`
-5. Set environment variables: `NODE_ENV=production`, `DATABASE_URL`, `PG_SSL=true`, `JWT_SECRET`, `CORS_ORIGINS=https://1alaa.github.io`, `NOTIFICATION_MODE=mock` (or `smtp` with SMTP vars).
+5. Set environment variables: `NODE_ENV=production`, `PORT=<platform-assigned-port>`, `DATABASE_URL`, `PG_SSL=true`, `JWT_SECRET`, `FRONTEND_URL=https://1alaa.github.io`, `CORS_ORIGINS=https://1alaa.github.io`, `NOTIFICATION_MODE=mock` (or `smtp` with SMTP vars).
 6. Run `npm run db:init` once via the platform shell to apply `schema.sql` and optional seed data.
 
 ### Frontend (GitHub Pages)
 
 1. Enable **GitHub Pages** in repository settings -> Source: **GitHub Actions**.
-2. Add repository variable `VITE_API_BASE_URL` (e.g., `https://your-api.onrender.com/api`).
+2. Add repository variable `VITE_API_URL` (e.g., `https://your-api.onrender.com/api`).
 3. Push changes inside `frontend/` to `main` — the workflow deploys `frontend/dist` automatically.
+
+### Deployment URLs
+
+| Service | URL |
+|---|---|
+| Frontend | `https://1alaa.github.io/project2/` |
+| Backend API | `https://<your-backend-service>.onrender.com` |
+| PostgreSQL | `<hosted-postgresql-provider>` |
+
+---
+
+## Environment Variables
+
+### Frontend (`frontend/.env`)
+
+| Variable | Required | Description |
+|---|---:|---|
+| `VITE_API_URL` | Yes | Complete Express API base URL, including `/api`; local default: `http://localhost:5001/api` |
+| `VITE_APP_NAME` | No | Browser title/display name |
+| `VITE_CURRENCY_SYMBOL` | No | Currency symbol used by the UI |
+
+### Backend (`backend/.env`)
+
+| Variable | Required | Description |
+|---|---:|---|
+| `NODE_ENV` | Yes in production | Use `production` on hosted platforms |
+| `PORT` | No | Port used by Express; defaults to `5001` |
+| `DATABASE_URL` | Yes | PostgreSQL connection URL |
+| `PG_SSL` | Yes for hosted PostgreSQL | Set `true` to enable SSL |
+| `JWT_SECRET` | Yes | Strong random secret of at least 24 characters |
+| `JWT_EXPIRES_IN` | No | Access-token lifetime, for example `7d` |
+| `FRONTEND_URL` | Yes in production | GitHub Pages origin, for example `https://1alaa.github.io` |
+| `CORS_ORIGINS` | No | Comma-separated additional allowed origins |
+| `NOTIFICATION_MODE` | No | `mock` or `smtp` |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Only for SMTP | Email notification provider settings |
+| `SEED_*` variables | No | Optional demo/admin/collector seed credentials and zone |
+
+Never commit real credentials or `.env` files. Use `backend/.env.example` and `frontend/.env.example` as templates.
 
 ---
 

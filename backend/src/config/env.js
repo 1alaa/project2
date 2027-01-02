@@ -3,17 +3,27 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 const parseOrigins = (raw) => {
-  if (!raw) return ['http://localhost:5173', 'https://1alaa.github.io'];
-  return raw
-    .split(',')
-    .map((origin) => origin.trim().replace(/\/+$/, ''))
-    .filter(Boolean);
+  const origins = [
+    'http://localhost:5173',
+    'http://127.0.0.1:5173',
+    'https://1alaa.github.io',
+  ];
+
+  [raw, process.env.FRONTEND_URL].forEach((value) => {
+    String(value || '')
+      .split(',')
+      .map((origin) => origin.trim().replace(/\/+$/, ''))
+      .filter(Boolean)
+      .forEach((origin) => origins.push(origin));
+  });
+
+  return [...new Set(origins)];
 };
 
 export const env = {
   nodeEnv: process.env.NODE_ENV || 'development',
   isProduction: process.env.NODE_ENV === 'production',
-  port: Number.parseInt(process.env.PORT || '5000', 10),
+  port: Number.parseInt(process.env.PORT || '5001', 10),
 
   databaseUrl:
     process.env.DATABASE_URL ||
